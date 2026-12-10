@@ -40,24 +40,29 @@ export default {
     const model = env.GEMINI_MODEL || "gemini-3.8-flash";
     const endpoint = `https://googleapis.com{encodeURIComponent(model)}:generateContent`;
 
-    const geminiRes = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": env.GEMINI_API_KEY
-      },
-      body: JSON.stringify({
-        system_instruction: {
-          parts: [{ text: SYSTEM_RULES }]
+    let geminiRes;
+    try {
+      geminiRes = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": env.GEMINI_API_KEY
         },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: `בקשת הסיפור:\n${instructions}` }]
-          }
-        ]
-      })
-    });
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [{ text: SYSTEM_RULES }]
+          },
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: `בקשת הסיפור:\n${instructions}` }]
+            }
+          ]
+        })
+      });
+    } catch {
+      return json({ error: "upstream_unreachable" }, 502);
+    }
 
     if (!geminiRes.ok) {
       return json({ error: "upstream_failed", status: geminiRes.status }, 502);
