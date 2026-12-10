@@ -1,7 +1,6 @@
 const DB_NAME = "hasipur_db";
 const DB_VERSION = 1;
 const STORE = "stories";
-const MAX_SAVED = 50;
 
 function openStoryDb() {
   return new Promise((resolve, reject) => {
@@ -53,7 +52,7 @@ window.StoryDB = {
       const req = db.transaction(STORE, "readonly").objectStore(STORE).getAll();
       req.onsuccess = () => {
         const list = (req.result || []).sort(
-          (a, b) => Number(b.favorite) - Number(a.favorite) || (b.savedAt || 0) - (a.savedAt || 0)
+          (a, b) => (b.savedAt || 0) - (a.savedAt || 0)
         );
         resolve(list);
       };
@@ -81,19 +80,19 @@ window.StoryDB = {
     const writeTx = db.transaction(STORE, "readwrite");
     writeTx.objectStore(STORE).put(record);
     await txDone(writeTx);
-
-    await this.prune();
     return record;
   },
 
-  async prune() {
+  async remove(id) {
+    const db = await openStoryDb();
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(id);
+    await txDone(tx);
+  },
+
+  async clearNonFavorites() {
     const all = await this.getAll();
-    const nonFav = all
-      .filter((s) => !s.favorite)
-      .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
-    const favCount = all.length - nonFav.length;
-    const allowedNonFav = Math.max(0, MAX_SAVED - favCount);
-    const toDelete = nonFav.slice(allowedNonFav);
+    const toDelete = all.filter((s) => !s.favorite);
     if (!toDelete.length) return;
 
     const db = await openStoryDb();
