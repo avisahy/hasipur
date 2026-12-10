@@ -26,6 +26,7 @@ const els = {
   list: document.getElementById("storyList"),
   player: document.getElementById("player"),
   title: document.getElementById("storyTitle"),
+  save: document.getElementById("saveBtn"),
   fav: document.getElementById("favBtn"),
   progress: document.getElementById("progressText"),
   paragraph: document.getElementById("currentParagraph"),
@@ -110,8 +111,17 @@ function getFilteredStories() {
   return filtered.length ? filtered : state.stories;
 }
 
+function isSaved(storyId) {
+  return Boolean(state.saved.find((s) => s.id === storyId));
+}
+
 function isFavorite(storyId) {
   return Boolean(state.saved.find((s) => s.id === storyId)?.favorite);
+}
+
+function getHistoryTag(story) {
+  if (story.source === "custom") return `${story.audience} · סיפור אישי`;
+  return story.audience;
 }
 
 function renderStoryList() {
@@ -129,7 +139,13 @@ function renderStoryList() {
 
 function renderHistoryList() {
   const showFavs = state.historyTab === "favorites";
-  const items = state.saved.filter((s) => Boolean(s.favorite) === showFavs);
+  const items = state.saved
+    .filter((s) => Boolean(s.favorite) === showFavs)
+    .sort((a, b) =>
+      showFavs
+        ? (b.favoritedAt || b.savedAt || 0) - (a.favoritedAt || a.savedAt || 0)
+        : (b.savedAt || 0) - (a.savedAt || 0)
+    );
 
   els.clearHistoryBtn.hidden = showFavs || items.length === 0;
   if (els.clearHistoryBtn.hidden) resetArmedClearAll();
@@ -156,7 +172,7 @@ function renderHistoryList() {
     title.textContent = story.title;
 
     const tag = document.createElement("small");
-    tag.textContent = story.audience;
+    tag.textContent = getHistoryTag(story);
 
     openBtn.append(title, tag);
     openBtn.addEventListener("click", () => selectStory(story));
@@ -203,12 +219,20 @@ function updatePlayerView() {
   const safeIdx = Math.max(0, Math.min(state.index, total - 1));
   state.index = safeIdx;
 
+  const saved = isSaved(state.current.id);
   const fav = isFavorite(state.current.id);
+
   els.player.hidden = false;
   els.title.textContent = state.current.title;
+
+  els.save.classList.toggle("fav-on", saved);
+  els.save.setAttribute("aria-pressed", String(saved));
+  els.save.textContent = saved ? "שמור ✓" : "שמור";
+
   els.fav.classList.toggle("fav-on", fav);
   els.fav.setAttribute("aria-pressed", String(fav));
   els.fav.textContent = fav ? "במועדפים" : "מועדף";
+
   els.progress.textContent = `${safeIdx + 1} / ${total}`;
   els.paragraph.textContent = state.current.paragraphs[safeIdx] || "";
   els.prev.disabled = safeIdx === 0;
@@ -340,6 +364,16 @@ els.clearHistoryBtn.addEventListener("click", async () => {
   resetArmedClearAll();
   resetArmedDelete();
   await window.StoryDB.clearNonFavorites();
+  await refreshSaved();
+});
+
+els.save.addEventListener("click", async () => {
+  if (!state.current) return;
+  if (isSaved(state.current.id)) {
+    await window.StoryDB.remove(state.current.id);
+  } else {
+    await window.StoryDB.save(state.current, { favorite: false, touchSavedAt: true });
+  }
   await refreshSaved();
 });
 
