@@ -5,6 +5,8 @@ const SYSTEM_RULES = [
 ].join(" ");
 
 const MAX_INSTRUCTIONS_LEN = 1500;
+const GEMINI_BASE_URL =
+  "https://googleapis.com";
 
 export default {
   async fetch(request, env) {
@@ -38,7 +40,8 @@ export default {
     }
 
     const model = env.GEMINI_MODEL || "gemini-3.8-flash";
-    const endpoint = `https://googleapis.com{encodeURIComponent(model)}:generateContent`;
+    const endpoint =
+      GEMINI_BASE_URL + encodeURIComponent(model) + ":generateContent";
 
     let geminiRes;
     try {
@@ -55,7 +58,7 @@ export default {
           contents: [
             {
               role: "user",
-              parts: [{ text: `בקשת הסיפור:\n${instructions}` }]
+              parts: [{ text: "בקשת הסיפור:\n" + instructions }]
             }
           ]
         })
