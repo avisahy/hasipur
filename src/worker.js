@@ -5,8 +5,7 @@ const SYSTEM_RULES = [
 ].join(" ");
 
 const MAX_INSTRUCTIONS_LEN = 1500;
-const GEMINI_BASE_URL =
-  "https://googleapis.com";
+const GEMINI_HOST = "https://googleapis.com";
 
 export default {
   async fetch(request, env) {
@@ -39,13 +38,14 @@ export default {
       return json({ error: "missing_api_key" }, 500);
     }
 
-    const model = env.GEMINI_MODEL || "gemini-3.8-flash";
-    const endpoint =
-      GEMINI_BASE_URL + encodeURIComponent(model) + ":generateContent";
+    const model = String(env.GEMINI_MODEL || "gemini-3.8-flash").trim();
+    const endpoint = new URL("https://" + GEMINI_HOST);
+    endpoint.pathname =
+      "/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
 
     let geminiRes;
     try {
-      geminiRes = await fetch(endpoint, {
+      geminiRes = await fetch(endpoint.toString(), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -63,8 +63,14 @@ export default {
           ]
         })
       });
-    } catch {
-      return json({ error: "upstream_unreachable" }, 502);
+    } catch (err) {
+      return json(
+        {
+          error: "upstream_unreachable",
+          detail: String(err?.message ?? err)
+        },
+        502
+      );
     }
 
     if (!geminiRes.ok) {
