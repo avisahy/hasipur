@@ -1,6 +1,7 @@
 const POS_KEY = "hasipur_last_position_v1";
 const RATE_KEY = "hasipur_rate_v1";
 const VOICE_KEY = "hasipur_voice_uri_v1";
+const STORY_API_TIMEOUT_MS = 15000;
 
 const state = {
   stories: [],
@@ -109,6 +110,85 @@ function resetArmedClearAll() {
 function getFilteredStories() {
   const filtered = state.stories.filter((s) => s.audience === state.audience);
   return filtered.length ? filtered : state.stories;
+}
+function splitStoryParagraphs(text) {
+  return String(text || "")
+    .split(/\n\s*\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+function pickLocalFallbackStory() {
+  const items = getFilteredStories();
+  return items[0] || state.stories[0] || null;
+}
+
+function buildCustomStory(text, customTitle) {
+  const paragraphs = splitStoryParagraphs(text);
+  const title = (customTitle || "").trim() || "סיפור אישי";
+  return {
+    id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    title,
+    audience: state.audience,
+    source: "custom",
+    createdAt: Date.now(),
+    paragraphs
+  };
+}
+
+async function requestGeneratedStory(instructions) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), STORY_API_TIMEOUT_MS);
+
+  try {
+    const res = await fetch("/api/story", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instructions: String(instructions || "").slice(0, 1500) }),
+      signal: controller.signal
+    });
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+
+    if (data?.model) console.info("[hasipur] model:", data.model);
+    if (data?.debug) console.debug("[hasipur] debug:", data.debug);
+
+    if (!res.ok || !data?.story) {
+      if (data?.error) console.warn("[hasipur] error:", data.error);
+      return null;
+    }
+
+    return data.story;
+  } catch (err) {
+    console.warn("[hasipur] request failed, falling back to local story:", err?.name || err);
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function generateStoryFromInstructions(instructions, customTitle = "") {
+  const generatedText = await requestGeneratedStory(instructions);
+  if (generatedText) {
+    const customStory = buildCustomStory(generatedText, customTitle);
+    if (customStory.paragraphs.length) {
+      try {
+        await window.StoryDB.save(customStory, { favorite: false, touchSavedAt: true });
+        await refreshSaved();
+      } catch {}
+      selectStory(customStory);
+      return customStory;
+    }
+  }
+
+  const fallback = pickLocalFallbackStory();
+  if (fallback) selectStory(fallback);
+  return fallback;
 }
 
 function isSaved(storyId) {
@@ -427,6 +507,10 @@ if (els.voiceSelect) {
       window.speechSynthesis.getVoices().find((v) => v.voiceURI === uri) || null;
   });
 }
+
+window.HasipurAPI = {
+  generateStoryFromInstructions
+};
 
 async function init() {
   populateHebrewVoices();
