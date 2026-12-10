@@ -41,7 +41,8 @@ function normalizeStory(raw) {
     paragraphs,
     createdAt: Number(raw.createdAt) || Date.now(),
     savedAt: Number(raw.savedAt) || Date.now(),
-    favorite: Boolean(raw.favorite)
+    favorite: Boolean(raw.favorite),
+    favoritedAt: Number(raw.favoritedAt) || 0
   };
 }
 
@@ -68,12 +69,26 @@ window.StoryDB = {
       req.onerror = () => resolve(null);
     });
 
+    const now = Date.now();
+    const nextFav = overrides.favorite ?? existing?.favorite ?? story.favorite ?? false;
+    const wasFav = Boolean(existing?.favorite);
+
+    let favoritedAt = existing?.favoritedAt || 0;
+    if (nextFav && !wasFav) favoritedAt = now;
+    if (!nextFav) favoritedAt = 0;
+
+    let savedAt = existing?.savedAt || now;
+    if (!existing) savedAt = now;
+    if (wasFav && !nextFav) savedAt = now;
+    if (overrides.touchSavedAt) savedAt = now;
+
     const record = normalizeStory({
       ...existing,
       ...story,
       ...overrides,
-      savedAt: Date.now(),
-      favorite: overrides.favorite ?? existing?.favorite ?? story.favorite ?? false
+      savedAt,
+      favorite: nextFav,
+      favoritedAt
     });
     if (!record) return null;
 
