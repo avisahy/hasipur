@@ -5,7 +5,7 @@ const SYSTEM_RULES = [
 ].join(" ");
 
 const MAX_INSTRUCTIONS_LEN = 1500;
-const GEMINI_HOST = "https://googleapis.com";
+const GEMINI_HOST = ["generativelanguage", "googleapis", "com"].join(".");
 
 export default {
   async fetch(request, env) {
