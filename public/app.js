@@ -4,6 +4,7 @@ const VOICE_KEY = "hasipur_voice_uri_v1";
 
 const state = {
   stories: [],
+  saved: [],
   audience: "מבוגר",
   current: null,
   index: 0,
@@ -20,6 +21,7 @@ const els = {
   list: document.getElementById("storyList"),
   player: document.getElementById("player"),
   title: document.getElementById("storyTitle"),
+  fav: document.getElementById("favBtn"),
   progress: document.getElementById("progressText"),
   paragraph: document.getElementById("currentParagraph"),
   prev: document.getElementById("prevBtn"),
@@ -31,7 +33,9 @@ const els = {
   rateInput: document.getElementById("rateInput"),
   rateValue: document.getElementById("rateValue"),
   voiceSelect: document.getElementById("voiceSelect"),
-  status: document.getElementById("statusText")
+  status: document.getElementById("statusText"),
+  historyList: document.getElementById("historyList"),
+  historyStatus: document.getElementById("historyStatus")
 };
 
 function populateHebrewVoices() {
@@ -87,6 +91,10 @@ function getFilteredStories() {
   return filtered.length ? filtered : state.stories;
 }
 
+function isFavorite(storyId) {
+  return Boolean(state.saved.find((s) => s.id === storyId)?.favorite);
+}
+
 function renderStoryList() {
   const items = getFilteredStories();
   els.list.innerHTML = "";
@@ -100,14 +108,49 @@ function renderStoryList() {
   }
 }
 
+function renderHistoryList() {
+  els.historyList.innerHTML = "";
+  if (!state.saved.length) {
+    els.historyStatus.textContent = "עוד לא נשמרו סיפורים במכשיר.";
+    return;
+  }
+  els.historyStatus.textContent = "";
+  for (const story of state.saved) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "story-item" + (state.current?.id === story.id ? " selected" : "");
+    const title = document.createElement("span");
+    title.textContent = story.title;
+    const tag = document.createElement("small");
+    tag.textContent = story.favorite ? "מועדף" : story.audience;
+    btn.append(title, tag);
+    btn.addEventListener("click", () => selectStory(story));
+    els.historyList.appendChild(btn);
+  }
+}
+
+async function refreshSaved() {
+  try {
+    state.saved = await window.StoryDB.getAll();
+  } catch {
+    state.saved = [];
+  }
+  renderHistoryList();
+  updatePlayerView();
+}
+
 function updatePlayerView() {
   if (!state.current) return;
   const total = state.current.paragraphs.length;
   const safeIdx = Math.max(0, Math.min(state.index, total - 1));
   state.index = safeIdx;
 
+  const fav = isFavorite(state.current.id);
   els.player.hidden = false;
   els.title.textContent = state.current.title;
+  els.fav.classList.toggle("fav-on", fav);
+  els.fav.setAttribute("aria-pressed", String(fav));
+  els.fav.textContent = fav ? "במועדפים" : "מועדף";
   els.progress.textContent = `${safeIdx + 1} / ${total}`;
   els.paragraph.textContent = state.current.paragraphs[safeIdx] || "";
   els.prev.disabled = safeIdx === 0;
@@ -123,6 +166,7 @@ function selectStory(story) {
   els.pause.textContent = "השהה";
   els.status.textContent = state.index > 0 ? "נשמר מיקום קודם." : "";
   renderStoryList();
+  renderHistoryList();
   updatePlayerView();
 }
 
@@ -135,12 +179,8 @@ function jumpBy(delta) {
   const wasPlaying = state.playing;
   state.index = target;
   savePosition();
-
-  if (wasPlaying) {
-    speakFrom(target);
-  } else {
-    updatePlayerView();
-  }
+  if (wasPlaying) speakFrom(target);
+  else updatePlayerView();
 }
 
 function getSpokenText(story, idx) {
@@ -156,6 +196,7 @@ function speakFrom(startIndex) {
 
   clearPlayback();
   populateHebrewVoices();
+  window.StoryDB.save(state.current).then(refreshSaved).catch(() => {});
 
   const myRun = state.runId;
   state.playing = true;
@@ -217,6 +258,12 @@ els.chips.addEventListener("click", (e) => {
   if (items[0]) selectStory(items[0]);
 });
 
+els.fav.addEventListener("click", async () => {
+  if (!state.current) return;
+  await window.StoryDB.save(state.current, { favorite: !isFavorite(state.current.id) });
+  await refreshSaved();
+});
+
 els.prev.addEventListener("click", () => jumpBy(-1));
 els.next.addEventListener("click", () => jumpBy(1));
 els.play.addEventListener("click", () => speakFrom(0));
@@ -270,6 +317,7 @@ async function init() {
   const res = await fetch("./stories.json");
   const raw = await res.json();
   state.stories = [...raw].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  await refreshSaved();
   const items = getFilteredStories();
   renderStoryList();
   if (items[0]) selectStory(items[0]);
