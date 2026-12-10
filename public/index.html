@@ -27,7 +27,10 @@
     <section class="panel player" id="player" hidden>
       <div class="player-head">
         <h2 id="storyTitle"></h2>
-        <span class="progress" id="progressText"></span>
+        <div class="head-actions">
+          <button type="button" class="btn small" id="favBtn" aria-pressed="false">מועדף</button>
+          <span class="progress" id="progressText"></span>
+        </div>
       </div>
 
       <p class="current-line" id="currentParagraph"></p>
@@ -57,9 +60,16 @@
       <p class="status" id="statusText"></p>
     </section>
 
+    <section class="panel" aria-label="שמורים במכשיר">
+      <h2 class="section-title">שמורים במכשיר</h2>
+      <div class="story-list" id="historyList"></div>
+      <p class="status" id="historyStatus"></p>
+    </section>
+
     <p class="privacy">הסיפורים נשמרים רק במכשיר שלך. כשמבקשים סיפור חדש, רק הרעיון נשלח כדי לכתוב אותו.</p>
   </main>
 
+  <script src="./db.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
