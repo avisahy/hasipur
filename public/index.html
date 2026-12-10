@@ -24,6 +24,18 @@
       <div class="story-list" id="storyList"></div>
     </section>
 
+    <section class="panel" aria-label="סיפור חדש">
+      <form id="instructionsForm">
+        <label class="rate-row" for="instructionsInput">
+          <span>רעיון לסיפור חדש</span>
+          <textarea id="instructionsInput" rows="3" maxlength="1500" placeholder="למשל: רכבת לילה שקטה בגשם, בלי מתח"></textarea>
+        </label>
+        <div class="controls">
+          <button type="submit" class="btn primary" id="generateBtn">צור סיפור</button>
+        </div>
+      </form>
+    </section>
+
     <section class="panel player" id="player" hidden>
       <div class="player-head">
         <h2 id="storyTitle"></h2>
