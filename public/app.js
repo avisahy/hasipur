@@ -6,6 +6,11 @@ const state = {
   stories: [],
   saved: [],
   audience: "מבוגר",
+  historyTab: "favorites",
+  armedDeleteId: null,
+  armedDeleteTimer: null,
+  armedClearAll: false,
+  armedClearTimer: null,
   current: null,
   index: 0,
   runId: 0,
@@ -34,6 +39,8 @@ const els = {
   rateValue: document.getElementById("rateValue"),
   voiceSelect: document.getElementById("voiceSelect"),
   status: document.getElementById("statusText"),
+  historyTabs: document.getElementById("historyTabs"),
+  clearHistoryBtn: document.getElementById("clearHistoryBtn"),
   historyList: document.getElementById("historyList"),
   historyStatus: document.getElementById("historyStatus")
 };
@@ -86,6 +93,18 @@ function clearPlayback() {
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
 }
 
+function resetArmedDelete() {
+  clearTimeout(state.armedDeleteTimer);
+  state.armedDeleteId = null;
+}
+
+function resetArmedClearAll() {
+  clearTimeout(state.armedClearTimer);
+  state.armedClearAll = false;
+  els.clearHistoryBtn.textContent = "מחק הכל";
+  els.clearHistoryBtn.classList.remove("armed");
+}
+
 function getFilteredStories() {
   const filtered = state.stories.filter((s) => s.audience === state.audience);
   return filtered.length ? filtered : state.stories;
@@ -109,26 +128,65 @@ function renderStoryList() {
 }
 
 function renderHistoryList() {
+  const showFavs = state.historyTab === "favorites";
+  const items = state.saved.filter((s) => Boolean(s.favorite) === showFavs);
+
+  els.clearHistoryBtn.hidden = showFavs || items.length === 0;
+  if (els.clearHistoryBtn.hidden) resetArmedClearAll();
+
   els.historyList.innerHTML = "";
-  if (!state.saved.length) {
-    els.historyStatus.textContent = "עוד לא נשמרו סיפורים במכשיר.";
+  if (!items.length) {
+    els.historyStatus.textContent = showFavs
+      ? "אין עדיין סיפורים במועדפים."
+      : "אין סיפורים ברשימת לא מועדפים.";
     return;
   }
+
   els.historyStatus.textContent = "";
-  for (const story of state.saved) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "story-item" + (state.current?.id === story.id ? " selected" : "");
+  for (const story of items) {
+    const row = document.createElement("div");
+    row.className = "history-row";
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "story-item" + (state.current?.id === story.id ? " selected" : "");
+
     const title = document.createElement("span");
+    title.className = "history-title";
     title.textContent = story.title;
+
     const tag = document.createElement("small");
-    tag.textContent = story.favorite ? "מועדף" : story.audience;
-    btn.append(title, tag);
-    btn.addEventListener("click", () => selectStory(story));
-    els.historyList.appendChild(btn);
+    tag.textContent = story.audience;
+
+    openBtn.append(title, tag);
+    openBtn.addEventListener("click", () => selectStory(story));
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    const armed = state.armedDeleteId === story.id;
+    delBtn.className = "btn small danger" + (armed ? " armed" : "");
+    delBtn.textContent = armed ? "בטוח?" : "מחק";
+    delBtn.addEventListener("click", async () => {
+      if (state.armedDeleteId !== story.id) {
+        resetArmedDelete();
+        state.armedDeleteId = story.id;
+        renderHistoryList();
+        state.armedDeleteTimer = setTimeout(() => {
+          resetArmedDelete();
+          renderHistoryList();
+        }, 3000);
+        return;
+      }
+
+      resetArmedDelete();
+      await window.StoryDB.remove(story.id);
+      await refreshSaved();
+    });
+
+    row.append(openBtn, delBtn);
+    els.historyList.appendChild(row);
   }
 }
-
 async function refreshSaved() {
   try {
     state.saved = await window.StoryDB.getAll();
@@ -256,6 +314,33 @@ els.chips.addEventListener("click", (e) => {
   const items = getFilteredStories();
   renderStoryList();
   if (items[0]) selectStory(items[0]);
+});
+
+els.historyTabs.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-history-tab]");
+  if (!btn) return;
+  state.historyTab = btn.dataset.historyTab;
+  resetArmedDelete();
+  resetArmedClearAll();
+  for (const el of els.historyTabs.querySelectorAll(".chip")) {
+    el.classList.toggle("active", el === btn);
+  }
+  renderHistoryList();
+});
+
+els.clearHistoryBtn.addEventListener("click", async () => {
+  if (!state.armedClearAll) {
+    state.armedClearAll = true;
+    els.clearHistoryBtn.textContent = "בטוח?";
+    els.clearHistoryBtn.classList.add("armed");
+    state.armedClearTimer = setTimeout(resetArmedClearAll, 3000);
+    return;
+  }
+
+  resetArmedClearAll();
+  resetArmedDelete();
+  await window.StoryDB.clearNonFavorites();
+  await refreshSaved();
 });
 
 els.fav.addEventListener("click", async () => {
