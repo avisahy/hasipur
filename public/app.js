@@ -17,6 +17,7 @@ const state = {
   runId: 0,
   playing: false,
   paused: false,
+  generating: false,
   timer: null,
   voice: null,
   rate: Number(localStorage.getItem(RATE_KEY)) || 0.88
@@ -25,6 +26,9 @@ const state = {
 const els = {
   chips: document.getElementById("audienceChips"),
   list: document.getElementById("storyList"),
+  instructionsForm: document.getElementById("instructionsForm"),
+  instructionsInput: document.getElementById("instructionsInput"),
+  generateBtn: document.getElementById("generateBtn"),
   player: document.getElementById("player"),
   title: document.getElementById("storyTitle"),
   save: document.getElementById("saveBtn"),
@@ -406,6 +410,32 @@ function speakFrom(startIndex) {
   };
 
   next();
+}
+
+if (els.instructionsForm) {
+  els.instructionsForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (state.generating) return;
+
+    const instructions = (els.instructionsInput?.value || "").trim();
+    if (!instructions) return;
+
+    state.generating = true;
+    if (els.generateBtn) {
+      els.generateBtn.disabled = true;
+      els.generateBtn.textContent = "כותב סיפור...";
+    }
+
+    try {
+      await generateStoryFromInstructions(instructions);
+    } finally {
+      state.generating = false;
+      if (els.generateBtn) {
+        els.generateBtn.disabled = false;
+        els.generateBtn.textContent = "צור סיפור";
+      }
+    }
+  });
 }
 
 els.chips.addEventListener("click", (e) => {
