@@ -60,3 +60,13 @@ body {
 .rate-row input { width: 100%; accent-color: var(--accent); }
 .status { margin: 10px 0 0; color: var(--muted); font-size: 0.88rem; min-height: 1.3em; }
 .privacy { margin: 16px 2px 0; color: var(--muted); font-size: 0.85rem; }
+
+.select-input {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--text);
+  background: #181f2e;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
