@@ -32,6 +32,11 @@
 
       <p class="current-line" id="currentParagraph"></p>
 
+      <div class="nav-row">
+        <button type="button" class="btn" id="prevBtn">הקודם</button>
+        <button type="button" class="btn" id="nextBtn">הבא</button>
+      </div>
+
       <div class="controls">
         <button type="button" class="btn primary" id="playBtn">השמע</button>
         <button type="button" class="btn" id="pauseBtn" disabled>השהה</button>
@@ -40,15 +45,14 @@
       </div>
 
       <label class="rate-row">
-        <span>קצב הקראה: <strong id="rateValue">0.75</strong></span>
-        <input type="range" id="rateInput" min="0.75" max="1.05" step="0.01" value="0.75" />
+        <span>קצב הקראה: <strong id="rateValue">0.88</strong></span>
+        <input type="range" id="rateInput" min="0.75" max="1.05" step="0.01" value="0.88" />
       </label>
-      
+
       <label class="rate-row">
         <span>קול הקראה</span>
         <select id="voiceSelect" class="select-input"></select>
       </label>
-      
 
       <p class="status" id="statusText"></p>
     </section>
