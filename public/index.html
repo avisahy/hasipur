@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0e14" />
+  <title>הסיפור שלי</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <h1>הסיפור שלי</h1>
+      <p class="sub">סיפור אחד שקט ללילה · 5 דקות</p>
+    </header>
+
+    <section class="panel" aria-label="בחירת קהל">
+      <div class="chips" id="audienceChips">
+        <button type="button" class="chip active" data-audience="מבוגר">מבוגר</button>
+        <button type="button" class="chip" data-audience="נוער">נוער</button>
+        <button type="button" class="chip" data-audience="ילד">ילד</button>
+      </div>
+      <div class="story-list" id="storyList"></div>
+    </section>
+
+    <section class="panel player" id="player" hidden>
+      <div class="player-head">
+        <h2 id="storyTitle"></h2>
+        <span class="progress" id="progressText"></span>
+      </div>
+
+      <p class="current-line" id="currentParagraph"></p>
+
+      <div class="controls">
+        <button type="button" class="btn primary" id="playBtn">השמע</button>
+        <button type="button" class="btn" id="pauseBtn" disabled>השהה</button>
+        <button type="button" class="btn" id="resumeBtn" hidden>המשך מכאן</button>
+        <button type="button" class="btn" id="stopBtn">עצור</button>
+      </div>
+
+      <label class="rate-row">
+        <span>קצב הקראה: <strong id="rateValue">0.88</strong></span>
+        <input type="range" id="rateInput" min="0.75" max="1.05" step="0.01" value="0.88" />
+      </label>
+
+      <p class="status" id="statusText"></p>
+    </section>
+
+    <p class="privacy">הסיפורים נשמרים רק במכשיר שלך. כשמבקשים סיפור חדש, רק הרעיון נשלח כדי לכתוב אותו.</p>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
