@@ -1,5 +1,6 @@
 const POS_KEY = "hasipur_last_position_v1";
 const RATE_KEY = "hasipur_rate_v1";
+const VOICE_KEY = "hasipur_voice_uri_v1";
 
 const state = {
   stories: [],
@@ -26,16 +27,38 @@ const els = {
   stop: document.getElementById("stopBtn"),
   rateInput: document.getElementById("rateInput"),
   rateValue: document.getElementById("rateValue"),
+  voiceSelect: document.getElementById("voiceSelect"),
   status: document.getElementById("statusText")
 };
 
-function pickHebrewVoice() {
+function populateHebrewVoices() {
   if (!("speechSynthesis" in window)) return;
-  const voices = window.speechSynthesis.getVoices();
-  state.voice =
-    voices.find((v) => v.lang.toLowerCase() === "he-il") ||
-    voices.find((v) => v.lang.toLowerCase().startsWith("he")) ||
-    null;
+  const heVoices = window.speechSynthesis
+    .getVoices()
+    .filter((v) => v.lang.toLowerCase().startsWith("he"));
+
+  const savedUri = localStorage.getItem(VOICE_KEY) || "";
+
+  if (!heVoices.length) {
+    state.voice = null;
+    if (els.voiceSelect) {
+      els.voiceSelect.innerHTML = `<option value="">קול ברירת מחדל</option>`;
+    }
+    return;
+  }
+
+  const chosen = heVoices.find((v) => v.voiceURI === savedUri) || heVoices[0];
+  state.voice = chosen;
+
+  if (!els.voiceSelect) return;
+  els.voiceSelect.innerHTML = "";
+  for (const v of heVoices) {
+    const opt = document.createElement("option");
+    opt.value = v.voiceURI;
+    opt.textContent = v.name;
+    els.voiceSelect.appendChild(opt);
+  }
+  els.voiceSelect.value = chosen.voiceURI;
 }
 
 function savePosition() {
@@ -83,15 +106,19 @@ function updatePlayerView() {
   els.paragraph.textContent = state.current.paragraphs[safeIdx] || "";
   els.resume.hidden = safeIdx === 0;
 }
-
 function selectStory(story) {
   clearPlayback();
   state.current = story;
   state.index = Math.min(loadPosition(story.id), story.paragraphs.length - 1);
   els.pause.disabled = true;
+  els.pause.textContent = "השהה";
   els.status.textContent = state.index > 0 ? "נשמר מיקום קודם." : "";
   renderStoryList();
   updatePlayerView();
+}
+
+function getSpokenText(story, idx) {
+  return story.spokenParagraphs?.[idx] ?? story.paragraphs[idx] ?? "";
 }
 
 function speakFrom(startIndex) {
@@ -102,11 +129,12 @@ function speakFrom(startIndex) {
   }
 
   clearPlayback();
-  pickHebrewVoice();
+  populateHebrewVoices();
 
   const myRun = state.runId;
   state.index = Math.max(0, Math.min(startIndex, state.current.paragraphs.length - 1));
   els.pause.disabled = false;
+  els.pause.textContent = "השהה";
   els.resume.hidden = true;
   els.status.textContent = "";
 
@@ -124,7 +152,7 @@ function speakFrom(startIndex) {
     updatePlayerView();
     savePosition();
 
-    const utter = new SpeechSynthesisUtterance(state.current.paragraphs[state.index]);
+    const utter = new SpeechSynthesisUtterance(getSpokenText(state.current, state.index));
     utter.lang = "he-IL";
     utter.rate = state.rate;
     if (state.voice) utter.voice = state.voice;
@@ -193,10 +221,19 @@ els.rateInput.addEventListener("input", () => {
   localStorage.setItem(RATE_KEY, String(state.rate));
 });
 
+if (els.voiceSelect) {
+  els.voiceSelect.addEventListener("change", () => {
+    const uri = els.voiceSelect.value;
+    localStorage.setItem(VOICE_KEY, uri);
+    state.voice =
+      window.speechSynthesis.getVoices().find((v) => v.voiceURI === uri) || null;
+  });
+}
+
 async function init() {
-  pickHebrewVoice();
+  populateHebrewVoices();
   if ("speechSynthesis" in window) {
-    window.speechSynthesis.addEventListener("voiceschanged", pickHebrewVoice);
+    window.speechSynthesis.addEventListener("voiceschanged", populateHebrewVoices);
   }
   const res = await fetch("./stories.json");
   state.stories = await res.json();
