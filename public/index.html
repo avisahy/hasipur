@@ -61,7 +61,16 @@
     </section>
 
     <section class="panel" aria-label="שמורים במכשיר">
-      <h2 class="section-title">שמורים במכשיר</h2>
+      <div class="history-head">
+        <h2 class="section-title">שמורים במכשיר</h2>
+        <button type="button" class="btn small danger" id="clearHistoryBtn" hidden>מחק הכל</button>
+      </div>
+
+      <div class="chips" id="historyTabs">
+        <button type="button" class="chip active" data-history-tab="favorites">מועדפים</button>
+        <button type="button" class="chip" data-history-tab="other">לא מועדפים</button>
+      </div>
+
       <div class="story-list" id="historyList"></div>
       <p class="status" id="historyStatus"></p>
     </section>
