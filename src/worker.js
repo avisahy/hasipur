@@ -138,7 +138,7 @@ export default {
       });
     }
 
-    return json({ story }, 200);
+    return json({ story, model }, 200);
   }
 };
 
