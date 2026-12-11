@@ -1,7 +1,7 @@
 const POS_KEY = "hasipur_last_position_v1";
 const RATE_KEY = "hasipur_rate_v1";
 const VOICE_KEY = "hasipur_voice_uri_v1";
-const STORY_API_TIMEOUT_MS = 20000;
+const STORY_API_TIMEOUT_MS = 60000;
 
 const state = {
   stories: [],
