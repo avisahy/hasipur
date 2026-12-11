@@ -1,7 +1,7 @@
 const POS_KEY = "hasipur_last_position_v1";
 const RATE_KEY = "hasipur_rate_v1";
 const VOICE_KEY = "hasipur_voice_uri_v1";
-const STORY_API_TIMEOUT_MS = 15000;
+const STORY_API_TIMEOUT_MS = 20000;
 
 const state = {
   stories: [],
@@ -115,21 +115,43 @@ function getFilteredStories() {
   const filtered = state.stories.filter((s) => s.audience === state.audience);
   return filtered.length ? filtered : state.stories;
 }
+
 function splitStoryParagraphs(text) {
-  return String(text || "")
+  const raw = String(text || "");
+  const byBlankLine = raw
     .split(/\n\s*\n+/)
-    .map((p) => p.trim())
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (byBlankLine.length > 1) return byBlankLine;
+
+  return raw
+    .split(/\n+/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
     .filter(Boolean);
 }
 
-function pickLocalFallbackStory() {
-  const items = getFilteredStories();
-  return items[0] || state.stories[0] || null;
+function buildTitleFromInstructions(instructions, customTitle) {
+  const explicit = (customTitle || "").trim();
+  if (explicit) return explicit;
+
+  const clean = String(instructions || "").replace(/\s+/g, " ").trim();
+  if (!clean) return "סיפור אישי";
+  return clean.length <= 42 ? clean : `${clean.slice(0, 41).trim()}…`;
 }
 
-function buildCustomStory(text, customTitle) {
+function pickLocalFallbackStory() {
+  const pool = getFilteredStories();
+  if (!pool.length) return state.stories[0] || null;
+  if (pool.length === 1) return pool[0];
+
+  const candidates = pool.filter((s) => s.id !== state.current?.id);
+  const list = candidates.length ? candidates : pool;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function buildCustomStory(text, instructions, customTitle) {
   const paragraphs = splitStoryParagraphs(text);
-  const title = (customTitle || "").trim() || "סיפור אישי";
+  const title = buildTitleFromInstructions(instructions, customTitle);
   return {
     id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     title,
@@ -139,8 +161,13 @@ function buildCustomStory(text, customTitle) {
     paragraphs
   };
 }
-
 async function requestGeneratedStory(instructions) {
+  if (!navigator.onLine) {
+    console.warn("[hasipur] offline, falling back to local story");
+    return null;
+  }
+
+  const payload = `קהל יעד: ${state.audience}.\n${String(instructions || "").trim()}`.slice(0, 1500);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), STORY_API_TIMEOUT_MS);
 
@@ -148,7 +175,7 @@ async function requestGeneratedStory(instructions) {
     const res = await fetch("/api/story", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ instructions: String(instructions || "").slice(0, 1500) }),
+      body: JSON.stringify({ instructions: payload }),
       signal: controller.signal
     });
 
@@ -179,19 +206,25 @@ async function requestGeneratedStory(instructions) {
 async function generateStoryFromInstructions(instructions, customTitle = "") {
   const generatedText = await requestGeneratedStory(instructions);
   if (generatedText) {
-    const customStory = buildCustomStory(generatedText, customTitle);
+    const customStory = buildCustomStory(generatedText, instructions, customTitle);
     if (customStory.paragraphs.length) {
+      let savedRecord = customStory;
       try {
-        await window.StoryDB.save(customStory, { favorite: false, touchSavedAt: true });
+        const res = await window.StoryDB.save(customStory, { favorite: false, touchSavedAt: true });
+        if (res) savedRecord = res;
         await refreshSaved();
       } catch {}
-      selectStory(customStory);
-      return customStory;
+      selectStory(savedRecord, { resetPosition: true });
+      els.status.textContent = "הסיפור החדש מוכן.";
+      return savedRecord;
     }
   }
 
   const fallback = pickLocalFallbackStory();
-  if (fallback) selectStory(fallback);
+  if (fallback) {
+    selectStory(fallback, { resetPosition: true });
+    els.status.textContent = "הסיפור מוכן.";
+  }
   return fallback;
 }
 
@@ -287,6 +320,7 @@ function renderHistoryList() {
     els.historyList.appendChild(row);
   }
 }
+
 async function refreshSaved() {
   try {
     state.saved = await window.StoryDB.getAll();
@@ -296,7 +330,6 @@ async function refreshSaved() {
   renderHistoryList();
   updatePlayerView();
 }
-
 function updatePlayerView() {
   if (!state.current) return;
   const total = state.current.paragraphs.length;
@@ -324,10 +357,11 @@ function updatePlayerView() {
   els.resume.hidden = safeIdx === 0 || state.playing;
 }
 
-function selectStory(story) {
+function selectStory(story, { resetPosition = false } = {}) {
   clearPlayback();
   state.current = story;
-  state.index = Math.min(loadPosition(story.id), story.paragraphs.length - 1);
+  state.index = resetPosition ? 0 : Math.min(loadPosition(story.id), story.paragraphs.length - 1);
+  if (resetPosition) savePosition();
   els.pause.disabled = true;
   els.pause.textContent = "השהה";
   els.status.textContent = state.index > 0 ? "נשמר מיקום קודם." : "";
@@ -418,18 +452,26 @@ if (els.instructionsForm) {
     if (state.generating) return;
 
     const instructions = (els.instructionsInput?.value || "").trim();
-    if (!instructions) return;
+    if (!instructions) {
+      els.instructionsInput?.focus();
+      return;
+    }
 
     state.generating = true;
+    if (els.instructionsInput) els.instructionsInput.disabled = true;
     if (els.generateBtn) {
       els.generateBtn.disabled = true;
       els.generateBtn.textContent = "כותב סיפור...";
     }
 
     try {
-      await generateStoryFromInstructions(instructions);
+      const result = await generateStoryFromInstructions(instructions);
+      if (result?.source === "custom" && els.instructionsInput) {
+        els.instructionsInput.value = "";
+      }
     } finally {
       state.generating = false;
+      if (els.instructionsInput) els.instructionsInput.disabled = false;
       if (els.generateBtn) {
         els.generateBtn.disabled = false;
         els.generateBtn.textContent = "צור סיפור";
