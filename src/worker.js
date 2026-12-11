@@ -72,7 +72,13 @@ export default {
           role: "user",
           parts: [{ text: "בקשת הסיפור:\n" + instructions }]
         }
-      ]
+      ],
+      generationConfig: {
+        maxOutputTokens: 2048,
+        thinkingConfig: {
+          thinkingBudget: 0
+        }
+      }
     });
 
     let geminiRes = null;
