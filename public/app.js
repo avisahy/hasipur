@@ -1,7 +1,4 @@
 const POS_KEY = "hasipur_last_position_v1";
-const RATE_KEY = "hasipur_rate_v1";
-const VOICE_KEY = "hasipur_voice_uri_v1";
-const STORY_API_TIMEOUT_MS = 60000;
 
 const state = {
   stories: [],
@@ -14,13 +11,7 @@ const state = {
   armedClearTimer: null,
   current: null,
   index: 0,
-  runId: 0,
-  playing: false,
-  paused: false,
-  generating: false,
-  timer: null,
-  voice: null,
-  rate: Number(localStorage.getItem(RATE_KEY)) || 0.88
+  generating: false
 };
 
 const els = {
@@ -51,33 +42,6 @@ const els = {
   historyStatus: document.getElementById("historyStatus")
 };
 
-function populateHebrewVoices() {
-  if (!("speechSynthesis" in window)) return;
-  const heVoices = window.speechSynthesis
-    .getVoices()
-    .filter((v) => v.lang.toLowerCase().startsWith("he"));
-
-  const savedUri = localStorage.getItem(VOICE_KEY) || "";
-  if (!heVoices.length) {
-    state.voice = null;
-    if (els.voiceSelect) els.voiceSelect.innerHTML = `<option value="">קול ברירת מחדל</option>`;
-    return;
-  }
-
-  const chosen = heVoices.find((v) => v.voiceURI === savedUri) || heVoices[0];
-  state.voice = chosen;
-
-  if (!els.voiceSelect) return;
-  els.voiceSelect.innerHTML = "";
-  for (const v of heVoices) {
-    const opt = document.createElement("option");
-    opt.value = v.voiceURI;
-    opt.textContent = v.name;
-    els.voiceSelect.appendChild(opt);
-  }
-  els.voiceSelect.value = chosen.voiceURI;
-}
-
 function savePosition() {
   if (!state.current) return;
   localStorage.setItem(POS_KEY, JSON.stringify({ id: state.current.id, index: state.index }));
@@ -89,14 +53,6 @@ function loadPosition(storyId) {
     if (raw && raw.id === storyId && Number.isInteger(raw.index)) return raw.index;
   } catch {}
   return 0;
-}
-
-function clearPlayback() {
-  state.runId += 1;
-  state.playing = false;
-  state.paused = false;
-  clearTimeout(state.timer);
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
 }
 
 function resetArmedDelete() {
@@ -116,29 +72,6 @@ function getFilteredStories() {
   return filtered.length ? filtered : state.stories;
 }
 
-function splitStoryParagraphs(text) {
-  const raw = String(text || "");
-  const byBlankLine = raw
-    .split(/\n\s*\n+/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
-  if (byBlankLine.length > 1) return byBlankLine;
-
-  return raw
-    .split(/\n+/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
-}
-
-function buildTitleFromInstructions(instructions, customTitle) {
-  const explicit = (customTitle || "").trim();
-  if (explicit) return explicit;
-
-  const clean = String(instructions || "").replace(/\s+/g, " ").trim();
-  if (!clean) return "סיפור אישי";
-  return clean.length <= 42 ? clean : `${clean.slice(0, 41).trim()}…`;
-}
-
 function pickLocalFallbackStory() {
   const pool = getFilteredStories();
   if (!pool.length) return state.stories[0] || null;
@@ -149,64 +82,19 @@ function pickLocalFallbackStory() {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-function buildCustomStory(text, instructions, customTitle) {
-  const paragraphs = splitStoryParagraphs(text);
-  const title = buildTitleFromInstructions(instructions, customTitle);
-  return {
-    id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    title,
-    audience: state.audience,
-    source: "custom",
-    createdAt: Date.now(),
-    paragraphs
-  };
-}
-async function requestGeneratedStory(instructions) {
-  if (!navigator.onLine) {
-    console.warn("[hasipur] offline, falling back to local story");
-    return null;
-  }
-
-  const payload = `קהל יעד: ${state.audience}.\n${String(instructions || "").trim()}`.slice(0, 1500);
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), STORY_API_TIMEOUT_MS);
-
-  try {
-    const res = await fetch("/api/story", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ instructions: payload }),
-      signal: controller.signal
-    });
-
-    let data = null;
-    try {
-      data = await res.json();
-    } catch {
-      data = null;
-    }
-
-    if (data?.model) console.info("[hasipur] model:", data.model);
-    if (data?.debug) console.debug("[hasipur] debug:", data.debug);
-
-    if (!res.ok || !data?.story) {
-      if (data?.error) console.warn("[hasipur] error:", data.error);
-      return null;
-    }
-
-    return data.story;
-  } catch (err) {
-    console.warn("[hasipur] request failed, falling back to local story:", err?.name || err);
-    return null;
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
 async function generateStoryFromInstructions(instructions, customTitle = "") {
-  const generatedText = await requestGeneratedStory(instructions);
+  const { story: generatedText, errorCode } = await window.StoryService.requestGeneratedStory(
+    instructions,
+    state.audience
+  );
+
   if (generatedText) {
-    const customStory = buildCustomStory(generatedText, instructions, customTitle);
+    const customStory = window.StoryService.buildCustomStory(
+      generatedText,
+      instructions,
+      state.audience,
+      customTitle
+    );
     if (customStory.paragraphs.length) {
       let savedRecord = customStory;
       try {
@@ -223,7 +111,7 @@ async function generateStoryFromInstructions(instructions, customTitle = "") {
   const fallback = pickLocalFallbackStory();
   if (fallback) {
     selectStory(fallback, { resetPosition: true });
-    els.status.textContent = "הסיפור מוכן.";
+    els.status.textContent = window.StoryService.getFriendlyErrorMessage(errorCode);
   }
   return fallback;
 }
@@ -354,11 +242,11 @@ function updatePlayerView() {
   els.paragraph.textContent = state.current.paragraphs[safeIdx] || "";
   els.prev.disabled = safeIdx === 0;
   els.next.disabled = safeIdx >= total - 1;
-  els.resume.hidden = safeIdx === 0 || state.playing;
+  els.resume.hidden = safeIdx === 0 || window.SpeechController.isPlaying();
 }
 
 function selectStory(story, { resetPosition = false } = {}) {
-  clearPlayback();
+  window.SpeechController.clearPlayback();
   state.current = story;
   state.index = resetPosition ? 0 : Math.min(loadPosition(story.id), story.paragraphs.length - 1);
   if (resetPosition) savePosition();
@@ -376,74 +264,47 @@ function jumpBy(delta) {
   const target = Math.max(0, Math.min(state.index + delta, total - 1));
   if (target === state.index) return;
 
-  const wasPlaying = state.playing;
+  const wasPlaying = window.SpeechController.isPlaying();
   state.index = target;
   savePosition();
-  if (wasPlaying) speakFrom(target);
+  if (wasPlaying) startPlayback(target);
   else updatePlayerView();
 }
 
-function getSpokenText(story, idx) {
-  return story.spokenParagraphs?.[idx] ?? story.paragraphs[idx] ?? "";
-}
-
-function speakFrom(startIndex) {
+function startPlayback(startIndex) {
   if (!state.current) return;
-  if (!("speechSynthesis" in window)) {
-    els.status.textContent = "הדפדפן הזה לא תומך בהקראה קולית.";
-    return;
-  }
-
-  clearPlayback();
-  populateHebrewVoices();
   window.StoryDB.save(state.current).then(refreshSaved).catch(() => {});
 
-  const myRun = state.runId;
-  state.playing = true;
-  state.index = Math.max(0, Math.min(startIndex, state.current.paragraphs.length - 1));
   els.pause.disabled = false;
   els.pause.textContent = "השהה";
   els.status.textContent = "";
 
-  const next = () => {
-    if (myRun !== state.runId || !state.current) return;
-    if (state.index >= state.current.paragraphs.length) {
-      state.playing = false;
+  window.SpeechController.speakStory({
+    story: state.current,
+    startIndex,
+    voiceSelectEl: els.voiceSelect,
+    onUnsupported: () => {
+      els.pause.disabled = true;
+      els.status.textContent = "הדפדפן הזה לא תומך בהקראה קולית.";
+    },
+    onParagraph: (idx) => {
+      state.index = idx;
+      updatePlayerView();
+      savePosition();
+    },
+    onComplete: () => {
       els.pause.disabled = true;
       els.status.textContent = "הסיפור הסתיים. לילה שקט.";
       state.index = 0;
       savePosition();
       updatePlayerView();
-      return;
-    }
-
-    updatePlayerView();
-    savePosition();
-
-    const utter = new SpeechSynthesisUtterance(getSpokenText(state.current, state.index));
-    utter.lang = "he-IL";
-    utter.rate = state.rate;
-    if (state.voice) utter.voice = state.voice;
-
-    utter.onend = () => {
-      if (myRun !== state.runId) return;
-      state.index += 1;
-      savePosition();
-      state.timer = setTimeout(next, 500);
-    };
-
-    utter.onerror = () => {
-      if (myRun !== state.runId) return;
-      state.playing = false;
+    },
+    onError: () => {
       els.pause.disabled = true;
       els.status.textContent = "ההקראה נעצרה. לחץ המשך מכאן.";
       updatePlayerView();
-    };
-
-    window.speechSynthesis.speak(utter);
-  };
-
-  next();
+    }
+  });
 }
 
 if (els.instructionsForm) {
@@ -537,46 +398,34 @@ els.fav.addEventListener("click", async () => {
 
 els.prev.addEventListener("click", () => jumpBy(-1));
 els.next.addEventListener("click", () => jumpBy(1));
-els.play.addEventListener("click", () => speakFrom(0));
-els.resume.addEventListener("click", () => speakFrom(state.index));
+els.play.addEventListener("click", () => startPlayback(0));
+els.resume.addEventListener("click", () => startPlayback(state.index));
 
 els.pause.addEventListener("click", () => {
-  if (!("speechSynthesis" in window)) return;
-  if (!state.paused) {
-    window.speechSynthesis.pause();
-    state.paused = true;
-    els.pause.textContent = "המשך";
-    els.status.textContent = "מושהה.";
-  } else {
-    window.speechSynthesis.resume();
-    state.paused = false;
-    els.pause.textContent = "השהה";
-    els.status.textContent = "";
-  }
+  const isPaused = window.SpeechController.togglePause();
+  els.pause.textContent = isPaused ? "המשך" : "השהה";
+  els.status.textContent = isPaused ? "מושהה." : "";
 });
 
 els.stop.addEventListener("click", () => {
-  clearPlayback();
+  window.SpeechController.clearPlayback();
   els.pause.disabled = true;
   els.pause.textContent = "השהה";
   els.status.textContent = "נעצר.";
   updatePlayerView();
 });
 
-els.rateInput.value = String(state.rate);
-els.rateValue.textContent = state.rate.toFixed(2);
+const initialRate = window.SpeechController.getRate();
+els.rateInput.value = String(initialRate);
+els.rateValue.textContent = initialRate.toFixed(2);
 els.rateInput.addEventListener("input", () => {
-  state.rate = Number(els.rateInput.value);
-  els.rateValue.textContent = state.rate.toFixed(2);
-  localStorage.setItem(RATE_KEY, String(state.rate));
+  const updatedRate = window.SpeechController.setRate(els.rateInput.value);
+  els.rateValue.textContent = updatedRate.toFixed(2);
 });
 
 if (els.voiceSelect) {
   els.voiceSelect.addEventListener("change", () => {
-    const uri = els.voiceSelect.value;
-    localStorage.setItem(VOICE_KEY, uri);
-    state.voice =
-      window.speechSynthesis.getVoices().find((v) => v.voiceURI === uri) || null;
+    window.SpeechController.setVoiceByUri(els.voiceSelect.value);
   });
 }
 
@@ -585,9 +434,11 @@ window.HasipurAPI = {
 };
 
 async function init() {
-  populateHebrewVoices();
+  window.SpeechController.populateHebrewVoices(els.voiceSelect);
   if ("speechSynthesis" in window) {
-    window.speechSynthesis.addEventListener("voiceschanged", populateHebrewVoices);
+    window.speechSynthesis.addEventListener("voiceschanged", () => {
+      window.SpeechController.populateHebrewVoices(els.voiceSelect);
+    });
   }
   const res = await fetch("./stories.json");
   const raw = await res.json();
