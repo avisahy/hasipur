@@ -9,5 +9,15 @@
   "vars": {
     "GEMINI_MODEL": "gemini-3.8-flash",
     "GEMINI_FALLBACK_MODEL": "gemini-3.6-flash"
-  }
+  },
+  "ratelimits": [
+    {
+      "name": "STORY_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 1,
+        "period": 60
+      }
+    }
+  ]
 }
