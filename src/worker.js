@@ -6,10 +6,12 @@ const SYSTEM_RULES = [
 
 const MAX_INSTRUCTIONS_LEN = 1500;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
+const ALLOWED_ORIGIN = "https://hasipur.sheli.workers.dev";
 const GEMINI_HOST = ["generativelanguage", "googleapis", "com"].join(".");
 
 const ERROR_NOTES = {
   method_not_allowed: "הבקשה חייבת להיות POST",
+  forbidden_origin: "הבקשה נחסמה כי לא הגיעה מהדומיין המורשה",
   invalid_json: "גוף הבקשה אינו JSON תקין",
   missing_instructions: "לא נשלחו הוראות לסיפור",
   missing_api_key: "חסר Secret בשם GEMINI_API_KEY ב-Cloudflare",
@@ -34,6 +36,13 @@ export default {
 
     if (request.method !== "POST") {
       return fail("method_not_allowed", 405);
+    }
+
+    if (!isAllowedRequestOrigin(request)) {
+      return fail("forbidden_origin", 403, {
+        origin: request.headers.get("Origin") || null,
+        secFetchSite: request.headers.get("Sec-Fetch-Site") || null
+      });
     }
 
     if (env.STORY_RATE_LIMITER) {
@@ -160,6 +169,25 @@ export default {
     return json({ story }, 200);
   }
 };
+
+function isAllowedRequestOrigin(request) {
+  const origin = request.headers.get("Origin");
+  const secFetchSite = request.headers.get("Sec-Fetch-Site");
+
+  if (secFetchSite && secFetchSite !== "same-origin") {
+    return false;
+  }
+
+  if (origin) {
+    return (
+      origin === ALLOWED_ORIGIN ||
+      origin.startsWith("http://localhost:") ||
+      origin.startsWith("http://127.0.0.1:")
+    );
+  }
+
+  return secFetchSite === "same-origin";
+}
 
 async function fetchGeminiWithRetry(url, init) {
   let res = await fetch(url, init);
