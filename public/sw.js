@@ -1,4 +1,4 @@
-const CACHE_NAME = "hasipur-cache-v3";
+const CACHE_NAME = "hasipur-cache-v4";
 
 const APP_SHELL = [
   "./",
@@ -16,30 +16,34 @@ const APP_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(
-        APP_SHELL.map((url) =>
-          cache.add(url).catch((err) => {
-            console.warn("[hasipur-sw] failed to cache:", url, err);
-          })
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.allSettled(
+          APP_SHELL.map((url) =>
+            cache.add(url).catch((err) => {
+              console.warn("[hasipur-sw] failed to cache:", url, err);
+            })
+          )
         )
       )
-    )
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -54,11 +58,16 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+          }
           return response;
         })
-        .catch(() => caches.match("./index.html") || caches.match("./"))
+        .catch(async () => {
+          const cachedIndex = await caches.match("./index.html");
+          return cachedIndex || caches.match("./");
+        })
     );
     return;
   }
