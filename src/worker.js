@@ -5,6 +5,7 @@ const SYSTEM_RULES = [
 ].join(" ");
 
 const MAX_INSTRUCTIONS_LEN = 1500;
+const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 const GEMINI_HOST = ["generativelanguage", "googleapis", "com"].join(".");
 
 const ERROR_NOTES = {
@@ -16,7 +17,7 @@ const ERROR_NOTES = {
   bad_request: "בקשה לא תקינה לגוגל (בדוק מבנה או אורך)",
   auth_failed: "מפתח API לא תקין או חסר הרשאה",
   model_not_found: "שם המודל ב-GEMINI_MODEL לא קיים",
-  rate_limited: "חריגת מכסה זמנית (Free tier)",
+  rate_limited: "חריגת מכסה זמנית (מגבלת משתמש או Free tier)",
   provider_overloaded: "עומס זמני אצל גוגל (503)",
   upstream_failed: "שגיאה כללית מגוגל",
   invalid_upstream_json: "תשובת גוגל לא חזרה כ-JSON תקין",
@@ -33,6 +34,18 @@ export default {
 
     if (request.method !== "POST") {
       return fail("method_not_allowed", 405);
+    }
+
+    if (env.STORY_RATE_LIMITER) {
+      const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+      const windowBucket = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS);
+      const { success } = await env.STORY_RATE_LIMITER.limit({
+        key: `${clientIp}:${windowBucket}`
+      });
+
+      if (!success) {
+        return fail("rate_limited", 429, { reason: "user_5m_limit" });
+      }
     }
 
     let body;
