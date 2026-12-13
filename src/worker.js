@@ -144,7 +144,7 @@ export default {
       });
     }
 
-    return json({ story, model }, 200);
+    return json({ story }, 200);
   }
 };
 
@@ -172,7 +172,7 @@ function fail(code, httpStatus, extra = {}) {
     ...extra
   };
   console.error("[/api/story]", JSON.stringify(debug));
-  return json({ error: code, debug }, httpStatus);
+  return json({ error: code }, httpStatus);
 }
 
 function json(payload, status) {
