@@ -1,0 +1,101 @@
+(() => {
+  const STORY_API_TIMEOUT_MS = 60000;
+
+  const ERROR_MESSAGES = {
+    offline: "אין חיבור לרשת — נבחר סיפור מהמאגר המקומי.",
+    timeout: "יצירת הסיפור התעכבה — נבחר סיפור מהמאגר המקומי.",
+    rate_limited: "הגעת למגבלת היצירה הזמנית — נבחר סיפור מהמאגר המקומי.",
+    provider_overloaded: "השירות עמוס כרגע — נבחר סיפור מהמאגר המקומי.",
+    blocked_or_empty: "לא ניתן ליצור סיפור מההוראות האלה — נבחר סיפור מהמאגר המקומי.",
+    default: "לא הצלחנו ליצור סיפור חדש כרגע — נבחר סיפור מהמאגר המקומי."
+  };
+
+  function splitStoryParagraphs(text) {
+    const raw = String(text || "");
+    const byBlankLine = raw
+      .split(/\n\s*\n+/)
+      .map((p) => p.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (byBlankLine.length > 1) return byBlankLine;
+
+    return raw
+      .split(/\n+/)
+      .map((p) => p.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+  }
+
+  function buildTitleFromInstructions(instructions, customTitle) {
+    const explicit = (customTitle || "").trim();
+    if (explicit) return explicit;
+
+    const clean = String(instructions || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "סיפור אישי";
+    return clean.length <= 42 ? clean : `${clean.slice(0, 41).trim()}…`;
+  }
+
+  function buildCustomStory(text, instructions, audience, customTitle) {
+    const paragraphs = splitStoryParagraphs(text);
+    const title = buildTitleFromInstructions(instructions, customTitle);
+    return {
+      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      title,
+      audience,
+      source: "custom",
+      createdAt: Date.now(),
+      paragraphs
+    };
+  }
+
+  function getFriendlyErrorMessage(errorCode) {
+    return ERROR_MESSAGES[errorCode] || ERROR_MESSAGES.default;
+  }
+
+  async function requestGeneratedStory(instructions, audience) {
+    if (!navigator.onLine) {
+      console.warn("[hasipur] offline, falling back to local story");
+      return { story: null, errorCode: "offline" };
+    }
+
+    const payload = `קהל יעד: ${audience}.\n${String(instructions || "").trim()}`.slice(0, 1500);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), STORY_API_TIMEOUT_MS);
+
+    try {
+      const res = await fetch("/api/story", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instructions: payload }),
+        signal: controller.signal
+      });
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+
+      if (data?.model) console.info("[hasipur] model:", data.model);
+      if (data?.debug) console.debug("[hasipur] debug:", data.debug);
+
+      if (!res.ok || !data?.story) {
+        if (data?.error) console.warn("[hasipur] error:", data.error);
+        return { story: null, errorCode: data?.error || "default" };
+      }
+
+      return { story: data.story, errorCode: null };
+    } catch (err) {
+      const isTimeout = err?.name === "AbortError";
+      console.warn("[hasipur] request failed, falling back to local story:", err?.name || err);
+      return { story: null, errorCode: isTimeout ? "timeout" : "default" };
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  window.StoryService = {
+    requestGeneratedStory,
+    buildCustomStory,
+    getFriendlyErrorMessage
+  };
+})();
