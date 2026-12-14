@@ -84,7 +84,7 @@ function withSecurityHeaders(response, pathname = "") {
   }
   headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none';"
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cloudflare.com; frame-src https://cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://cloudflare.com; frame-ancestors 'none';"
   );
   return new Response(response.body, {
     status: response.status,
@@ -284,6 +284,32 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
   let body;
   try {
     body = await request.json();
+      if (!isAdminTest && env.TURNSTILE_SECRET_KEY) {
+    const turnstileToken = String(body?.turnstileToken || "").trim();
+    if (!turnstileToken) {
+      return fail("forbidden_origin", 403, { reason: "missing_turnstile" }, false);
+    }
+
+    const verifyRes = await fetch("https://cloudflare.com", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        secret: env.TURNSTILE_SECRET_KEY,
+        response: turnstileToken,
+        remoteip: rawIp
+      })
+    });
+    const verifyData = await verifyRes.json().catch(() => ({ success: false }));
+
+    if (!verifyData.success) {
+      logQueryAsync(env, ctx, {
+        maskedIp, country, city, status: "blocked", errorCode: "bot_blocked",
+        debugDetail: JSON.stringify(verifyData["error-codes"] || []), latencyMs: Date.now() - startedAt
+      });
+      return fail("forbidden_origin", 403, { reason: "turnstile_failed" }, false);
+    }
+  }
+
   } catch {
     return fail("invalid_json", 400, {}, isAdminTest);
   }
