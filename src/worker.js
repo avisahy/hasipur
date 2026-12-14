@@ -6,7 +6,7 @@ const SYSTEM_RULES = [
 
 const MAX_INSTRUCTIONS_LEN = 1500;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
-const ALLOWED_ORIGIN = "https://hasipur.sheli.workers.dev";
+const ALLOWED_ORIGIN = "https://" + ["hasipur", "sheli", "workers", "dev"].join(".");
 const GEMINI_HOST = ["generativelanguage", "googleapis", "com"].join(".");
 
 const ERROR_NOTES = {
@@ -82,12 +82,12 @@ export default {
 
     const primaryModel = String(env.GEMINI_MODEL || "gemini-3.8-flash").trim();
     const fallbackModel = String(
-      env.GEMINI_FALLBACK_MODEL || "gemini-3.6-flash"
+      env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash-lite"
     ).trim();
-    const modelsToTry =
-      fallbackModel && fallbackModel !== primaryModel
-        ? [primaryModel, fallbackModel]
-        : [primaryModel];
+
+    const modelsToTry = [
+      ...new Set([primaryModel, fallbackModel].filter(Boolean))
+    ];
 
     const requestPayload = JSON.stringify({
       system_instruction: {
@@ -106,32 +106,42 @@ export default {
 
     let geminiRes = null;
     let model = primaryModel;
+    let lastErrorDetail = null;
 
-    for (const candidateModel of modelsToTry) {
-      model = candidateModel;
+    for (let i = 0; i < modelsToTry.length; i++) {
+      model = modelsToTry[i];
       const endpoint = new URL("https://" + GEMINI_HOST);
       endpoint.pathname =
         "/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
 
+      const isLastModel = i === modelsToTry.length - 1;
+      const timeoutMs = isLastModel ? 25000 : 20000;
+
       try {
-        geminiRes = await fetchGeminiWithRetry(endpoint.toString(), {
+        geminiRes = await fetch(endpoint.toString(), {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "x-goog-api-key": env.GEMINI_API_KEY
           },
           body: requestPayload,
-          signal: AbortSignal.timeout(45000)
+          signal: AbortSignal.timeout(timeoutMs)
         });
       } catch (err) {
+        lastErrorDetail = String(err?.message ?? err);
+        geminiRes = null;
+        if (!isLastModel) continue;
         return fail("upstream_unreachable", 502, {
           model,
-          detail: String(err?.message ?? err)
+          detail: lastErrorDetail
         });
       }
 
       if (geminiRes.ok) break;
-      if (geminiRes.status !== 503 && geminiRes.status !== 429) break;
+      if ((geminiRes.status === 503 || geminiRes.status === 429) && !isLastModel) {
+        continue;
+      }
+      break;
     }
 
     if (!geminiRes || !geminiRes.ok) {
@@ -143,7 +153,7 @@ export default {
       return fail(code, 502, {
         model,
         upstreamStatus,
-        detail: errBody?.error?.message ?? null
+        detail: errBody?.error?.message ?? lastErrorDetail ?? null
       });
     }
 
@@ -189,14 +199,6 @@ function isAllowedRequestOrigin(request) {
   }
 
   return true;
-}
-
-async function fetchGeminiWithRetry(url, init) {
-  let res = await fetch(url, init);
-  if (res.status !== 503 && res.status !== 429) return res;
-
-  await new Promise((r) => setTimeout(r, 800));
-  return fetch(url, init);
 }
 
 function mapUpstreamStatus(status) {
