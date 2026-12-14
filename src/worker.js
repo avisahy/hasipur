@@ -24,7 +24,8 @@ const MAX_INSTRUCTIONS_LEN = 1500;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 const ALLOWED_ORIGIN = "https://" + ["hasipur", "sheli", "workers", "dev"].join(".");
 const GEMINI_HOST = ["generativelanguage", "googleapis", "com"].join(".");
-const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const TOKEN_TTL_SEC = 24 * 60 * 60;
+const COOKIE_NAME = "hasipur_admin_sess";
 
 const ERROR_NOTES = {
   method_not_allowed: "הבקשה חייבת להיות POST",
@@ -33,6 +34,7 @@ const ERROR_NOTES = {
   missing_instructions: "לא נשלחו הוראות לסיפור",
   blocked_word: "הבקשה נחסמה בגלל ביטוי אסור מרשימת הסינון",
   service_disabled: "יצירת סיפורים מושבתת כרגע במצב תחזוקה",
+  daily_limit_reached: "המכסה היומית של יצירת סיפורים הסתיימה",
   missing_api_key: "חסר Secret בשם GEMINI_API_KEY ב-Cloudflare",
   upstream_unreachable: "אין גישה לשרת של גוגל או בעיית רשת",
   bad_request: "בקשה לא תקינה לגוגל (בדוק מבנה או אורך)",
@@ -82,7 +84,7 @@ function withSecurityHeaders(response, pathname = "") {
   }
   headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none';"
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none';"
   );
   return new Response(response.body, {
     status: response.status,
@@ -128,9 +130,11 @@ async function ensureSchema(env) {
   ]);
   schemaReady = true;
 }
+
 async function getSettingsMap(env) {
   const defaults = {
     ai_enabled: "true",
+    daily_limit: "150",
     primary_model: String(env.GEMINI_MODEL || "gemini-3.8-flash").trim(),
     fallback_model: String(env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash-lite").trim(),
     system_rules: DEFAULT_SYSTEM_RULES,
@@ -198,7 +202,6 @@ function logQueryAsync(env, ctx, entry) {
   })();
   if (ctx?.waitUntil) ctx.waitUntil(task);
 }
-
 async function handlePublicStories(env) {
   if (!env.DB) return json({ stories: [] }, 200);
   try {
@@ -252,6 +255,22 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
     return fail("service_disabled", 503, {}, false);
   }
 
+  if (!isAdminTest && env.DB) {
+    const dailyCap = Math.max(1, Number(settings.daily_limit) || 150);
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const countRow = await env.DB.prepare(
+      "SELECT COUNT(*) as cnt FROM query_logs WHERE status = 'ok' AND created_at > ?"
+    ).bind(dayAgo).first().catch(() => ({ cnt: 0 }));
+
+    if ((countRow?.cnt || 0) >= dailyCap) {
+      logQueryAsync(env, ctx, {
+        maskedIp, country, city, status: "blocked", errorCode: "daily_limit_reached",
+        debugDetail: `cap=${dailyCap}`, latencyMs: Date.now() - startedAt
+      });
+      return fail("rate_limited", 429, { reason: "daily_cap" }, false);
+    }
+  }
+
   if (!isAdminTest && env.STORY_RATE_LIMITER) {
     const windowBucket = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS);
     const { success } = await env.STORY_RATE_LIMITER.limit({
@@ -261,6 +280,7 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
       return fail("rate_limited", 429, { reason: "user_limit" }, false);
     }
   }
+
   let body;
   try {
     body = await request.json();
@@ -426,12 +446,12 @@ async function handleAdminApi(request, env, ctx, pathname) {
   await ensureSchema(env);
 
   if (pathname === "/api/admin/login" && request.method === "POST") {
-      if (pathname === "/api/admin/login" && request.method === "POST") {
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS login_attempts (
       ip TEXT PRIMARY KEY,
       attempts INTEGER NOT NULL,
       locked_until INTEGER NOT NULL
     )`).run();
+
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     const now = Date.now();
     const MAX_ATTEMPTS = 3;
@@ -467,9 +487,12 @@ async function handleAdminApi(request, env, ctx, pathname) {
     }
 
     await env.DB.prepare("DELETE FROM login_attempts WHERE ip = ?").bind(ip).run();
-
     const token = await signAdminToken(env);
-    return json({ token }, 200);
+    return jsonWithCookie({ ok: true }, 200, buildSessionCookie(token, TOKEN_TTL_SEC));
+  }
+
+  if (pathname === "/api/admin/logout" && request.method === "POST") {
+    return jsonWithCookie({ ok: true }, 200, buildSessionCookie("", 0));
   }
 
   const isAuth = await verifyAdminToken(request, env);
@@ -498,7 +521,7 @@ async function handleAdminApi(request, env, ctx, pathname) {
 
   if (pathname === "/api/admin/settings" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
-    const allowedKeys = ["ai_enabled", "primary_model", "fallback_model", "system_rules", "blocked_words"];
+    const allowedKeys = ["ai_enabled", "daily_limit", "primary_model", "fallback_model", "system_rules", "blocked_words"];
     const stmts = [];
     for (const key of allowedKeys) {
       if (body[key] !== undefined) {
@@ -531,7 +554,7 @@ async function handleAdminApi(request, env, ctx, pathname) {
       .run();
 
     const token = await signAdminToken(env);
-    return json({ ok: true, token }, 200);
+    return jsonWithCookie({ ok: true }, 200, buildSessionCookie(token, TOKEN_TTL_SEC));
   }
 
   if (pathname === "/api/admin/stories" && request.method === "POST") {
@@ -647,6 +670,19 @@ async function handleAdminApi(request, env, ctx, pathname) {
   return json({ error: "not_found" }, 404);
 }
 
+function buildSessionCookie(token, maxAgeSec) {
+  return `${COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/api/admin; Max-Age=${maxAgeSec}`;
+}
+
+function getCookieValue(request, name) {
+  const cookieHeader = request.headers.get("Cookie") || "";
+  for (const part of cookieHeader.split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return v.join("=");
+  }
+  return "";
+}
+
 async function getSigningSecret(env) {
   const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'admin_pass_hash'")
     .first()
@@ -673,15 +709,14 @@ async function verifyAdminPassword(inputPassword, env) {
 
 async function signAdminToken(env) {
   const secret = await getSigningSecret(env);
-  const exp = Date.now() + TOKEN_TTL_MS;
+  const exp = Date.now() + TOKEN_TTL_SEC * 1000;
   const sig = await sha256Hex(`${exp}:${secret}`);
   return `${exp}.${sig}`;
 }
 
 async function verifyAdminToken(request, env) {
-  const auth = request.headers.get("Authorization") || "";
-  if (!auth.startsWith("Bearer ")) return false;
-  const token = auth.slice(7).trim();
+  const token = getCookieValue(request, COOKIE_NAME);
+  if (!token) return false;
   const [expStr, sig] = token.split(".");
   const exp = Number(expStr);
   if (!exp || !sig || Date.now() > exp) return false;
@@ -747,5 +782,15 @@ function json(payload, status) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: { "Content-Type": "application/json; charset=utf-8" }
+  });
+}
+
+function jsonWithCookie(payload, status, cookieHeader) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Set-Cookie": cookieHeader
+    }
   });
 }
