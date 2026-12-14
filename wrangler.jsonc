@@ -6,6 +6,13 @@
     "directory": "./public",
     "binding": "ASSETS"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hasipur-db",
+      "database_id": "577a3eb6-9b94-4fab-a833-61e763ce89dc"
+    }
+  ],
   "vars": {
     "GEMINI_MODEL": "gemini-3.8-flash",
     "GEMINI_FALLBACK_MODEL": "gemini-3.5-flash-lite"
