@@ -183,6 +183,26 @@ body {
   gap: 8px;
 }
 
+#instructionsForm .controls {
+  margin-top: 12px;
+}
+
+#instructionsInput {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--text);
+  background: #181f2e;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  resize: vertical;
+}
+
+#instructionsInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 .btn {
   padding: 11px 16px;
   min-width: 84px;
