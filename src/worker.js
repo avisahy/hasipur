@@ -287,10 +287,10 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
   let body;
   try {
     body = await request.json();
-      if (!isAdminTest && env.TURNSTILE_SECRET_KEY) {
+       if (!isAdminTest && env.TURNSTILE_SECRET_KEY) {
     const turnstileToken = String(body?.turnstileToken || "").trim();
     if (!turnstileToken) {
-      return fail("forbidden_origin", 403, { reason: "missing_turnstile" }, false);
+      return fail("bot_blocked", 403, { reason: "missing_turnstile" }, false);
     }
 
     const verifyUrl = `https://${TURNSTILE_HOST}/turnstile/v0/siteverify`;
@@ -303,7 +303,6 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
         remoteip: rawIp
       })
     });
-
     const verifyData = await verifyRes.json().catch(() => ({ success: false }));
 
     if (!verifyData.success) {
@@ -311,9 +310,10 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
         maskedIp, country, city, status: "blocked", errorCode: "bot_blocked",
         debugDetail: JSON.stringify(verifyData["error-codes"] || []), latencyMs: Date.now() - startedAt
       });
-      return fail("forbidden_origin", 403, { reason: "turnstile_failed" }, false);
+      return fail("bot_blocked", 403, { reason: "turnstile_failed" }, false);
     }
   }
+
 
   } catch {
     return fail("invalid_json", 400, {}, isAdminTest);
