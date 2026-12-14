@@ -72,11 +72,16 @@
     return ERROR_MESSAGES[errorCode] || ERROR_MESSAGES.default;
   }
 
-  async function requestGeneratedStory(instructions, audience) {
+    async function requestGeneratedStory(instructions, audience) {
     if (!navigator.onLine) {
       console.warn("[hasipur] offline, falling back to local story");
       return { story: null, errorCode: "offline" };
     }
+
+    const turnstileToken =
+      window.turnstile?.getResponse?.() ||
+      document.querySelector('[name="cf-turnstile-response"]')?.value ||
+      "";
 
     const payload = `קהל יעד: ${audience}.\n${String(instructions || "").trim()}`.slice(0, 1500);
     const controller = new AbortController();
@@ -86,7 +91,7 @@
       const res = await fetch("/api/story", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instructions: payload }),
+        body: JSON.stringify({ instructions: payload, turnstileToken }),
         signal: controller.signal
       });
 
@@ -112,8 +117,12 @@
       return { story: null, errorCode: isTimeout ? "timeout" : "default" };
     } finally {
       clearTimeout(timeoutId);
+      try {
+        window.turnstile?.reset?.();
+      } catch {}
     }
   }
+
 
   window.StoryService = {
     requestGeneratedStory,
