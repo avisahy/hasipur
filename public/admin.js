@@ -1,28 +1,28 @@
 (() => {
-  const TOKEN_KEY = "hasipur_admin_token_v1";
-  let state = { token: sessionStorage.getItem(TOKEN_KEY) || "", data: null };
-
+  let state = { data: null };
   const $ = (id) => document.getElementById(id);
 
   async function api(path, options = {}) {
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
-    if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
-    const res = await fetch(path, { ...options, headers });
+    const res = await fetch(path, { ...options, headers, credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && path !== "/api/admin/login") {
-      logout();
+      showLogin();
       throw new Error("פג תוקף ההתחברות");
     }
     if (!res.ok) throw new Error(data.error || `שגיאה ${res.status}`);
     return data;
   }
 
-  function logout() {
-    state.token = "";
-    sessionStorage.removeItem(TOKEN_KEY);
+  function showLogin() {
     $("adminApp").hidden = true;
     $("logoutBtn").hidden = true;
     $("loginPanel").hidden = false;
+  }
+
+  async function logout() {
+    await api("/api/admin/logout", { method: "POST" }).catch(() => {});
+    showLogin();
   }
 
   function escapeHtml(str) {
@@ -103,6 +103,7 @@
       `;
     }).join("");
   }
+
   function renderStories(stories) {
     const container = $("adminStoriesList");
     if (!stories.length) {
@@ -145,9 +146,9 @@
       });
     });
   }
-
   function fillSettings(settings) {
     $("setAiEnabled").checked = settings.ai_enabled !== "false";
+    if ($("setDailyLimit")) $("setDailyLimit").value = settings.daily_limit || "150";
     $("setPrimaryModel").value = settings.primary_model || "gemini-3.8-flash";
     $("setFallbackModel").value = settings.fallback_model || "gemini-3.5-flash-lite";
     $("setSystemRules").value = settings.system_rules || "";
@@ -167,12 +168,10 @@
     e.preventDefault();
     $("loginStatus").textContent = "מתחבר...";
     try {
-      const res = await api("/api/admin/login", {
+      await api("/api/admin/login", {
         method: "POST",
         body: JSON.stringify({ password: $("loginPassword").value })
       });
-      state.token = res.token;
-      sessionStorage.setItem(TOKEN_KEY, res.token);
       $("loginPassword").value = "";
       $("loginStatus").textContent = "";
       $("loginPanel").hidden = true;
@@ -211,6 +210,7 @@
     a.download = `hasipur-logs-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
   });
+
   $("aiFillBtn").addEventListener("click", async () => {
     const prompt = $("storyPromptAi").value.trim();
     if (!prompt) return $("storyPromptAi").focus();
@@ -287,6 +287,38 @@
     }
   });
 
+  if ($("uploadJsonBtn") && $("uploadJsonInput")) {
+    $("uploadJsonBtn").addEventListener("click", () => {
+      $("uploadJsonInput").value = "";
+      $("uploadJsonInput").click();
+    });
+
+    $("uploadJsonInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (!confirm("פעולה זו תמחק את כל סיפורי הספרייה הקיימים ותחליף אותם בסיפורים שבקובץ. להמשיך?")) return;
+
+      $("uploadJsonBtn").disabled = true;
+      $("importStatus").textContent = "קורא ומעלה את הקובץ החדש...";
+      try {
+        const parsed = JSON.parse(await file.text());
+        const stories = Array.isArray(parsed) ? parsed : parsed?.library_stories;
+        if (!Array.isArray(stories) || !stories.length) throw new Error("הקובץ אינו מכיל מערך סיפורים תקין");
+
+        const res = await api("/api/admin/replace-stories", {
+          method: "POST",
+          body: JSON.stringify({ stories })
+        });
+        $("importStatus").textContent = `הספרייה הוחלפה בהצלחה! נטענו ${res.count} סיפורים מהקובץ.`;
+        await loadOverview();
+      } catch (err) {
+        $("importStatus").textContent = "שגיאה בהעלאה: " + err.message;
+      } finally {
+        $("uploadJsonBtn").disabled = false;
+      }
+    });
+  }
+
   $("downloadStoriesJsonBtn").addEventListener("click", () => {
     const list = (state.data?.stories || []).map((s) => ({
       id: s.id,
@@ -311,6 +343,7 @@
         method: "POST",
         body: JSON.stringify({
           ai_enabled: $("setAiEnabled").checked ? "true" : "false",
+          daily_limit: $("setDailyLimit") ? $("setDailyLimit").value.trim() : "150",
           primary_model: $("setPrimaryModel").value.trim(),
           fallback_model: $("setFallbackModel").value.trim(),
           system_rules: $("setSystemRules").value.trim(),
@@ -327,15 +360,13 @@
     e.preventDefault();
     $("passwordStatus").textContent = "מעדכן סיסמה...";
     try {
-      const res = await api("/api/admin/password", {
+      await api("/api/admin/password", {
         method: "POST",
         body: JSON.stringify({
           currentPassword: $("curPassInput").value,
           newPassword: $("newPassInput").value
         })
       });
-      state.token = res.token;
-      sessionStorage.setItem(TOKEN_KEY, res.token);
       $("curPassInput").value = "";
       $("newPassInput").value = "";
       $("passwordStatus").textContent = "הסיסמה עודכנה בהצלחה!";
@@ -344,28 +375,31 @@
     }
   });
 
-  $("exportFullDbBtn").addEventListener("click", async () => {
-    $("exportFullDbBtn").disabled = true;
-    $("exportFullStatus").textContent = "מכין קובץ ייצוא מלא...";
-    try {
-      const fullData = await api("/api/admin/export-all");
-      const blob = new Blob([JSON.stringify(fullData, null, 2)], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `hasipur-full-db-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      $("exportFullStatus").textContent = `הקובץ ירד בהצלחה (${fullData.library_stories.length} סיפורים, ${fullData.query_logs.length} לוגים).`;
-    } catch (err) {
-      $("exportFullStatus").textContent = "שגיאה בייצוא: " + err.message;
-    } finally {
-      $("exportFullDbBtn").disabled = false;
-    }
-  });
-
-  if (state.token) {
-    $("loginPanel").hidden = true;
-    $("adminApp").hidden = false;
-    $("logoutBtn").hidden = false;
-    loadOverview().catch(logout);
+  if ($("exportFullDbBtn")) {
+    $("exportFullDbBtn").addEventListener("click", async () => {
+      $("exportFullDbBtn").disabled = true;
+      $("exportFullStatus").textContent = "מכין קובץ ייצוא מלא...";
+      try {
+        const fullData = await api("/api/admin/export-all");
+        const blob = new Blob([JSON.stringify(fullData, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `hasipur-full-db-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        $("exportFullStatus").textContent = `הקובץ ירד בהצלחה (${fullData.library_stories.length} סיפורים, ${fullData.query_logs.length} לוגים).`;
+      } catch (err) {
+        $("exportFullStatus").textContent = "שגיאה בייצוא: " + err.message;
+      } finally {
+        $("exportFullDbBtn").disabled = false;
+      }
+    });
   }
+
+  loadOverview()
+    .then(() => {
+      $("loginPanel").hidden = true;
+      $("adminApp").hidden = false;
+      $("logoutBtn").hidden = false;
+    })
+    .catch(showLogin);
 })();
