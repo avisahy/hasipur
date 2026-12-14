@@ -620,14 +620,17 @@ function isAllowedRequestOrigin(request) {
     return false;
   }
 
-  if (!origin) return false;
+  if (origin) {
+    return (
+      origin === ALLOWED_ORIGIN ||
+      origin.startsWith("http://localhost:") ||
+      origin.startsWith("http://127.0.0.1:")
+    );
+  }
 
-  return (
-    origin === ALLOWED_ORIGIN ||
-    origin.startsWith("http://localhost:") ||
-    origin.startsWith("http://127.0.0.1:")
-  );
+  return secFetchSite === "same-origin";
 }
+
 
 function mapUpstreamStatus(status) {
   if (status === 400) return "bad_request";
