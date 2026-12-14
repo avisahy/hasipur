@@ -6,7 +6,7 @@ const SYSTEM_RULES = [
 
 const MAX_INSTRUCTIONS_LEN = 1500;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
-const ALLOWED_ORIGIN = "https://workers.dev";
+const ALLOWED_ORIGIN = "https://hasipur.sheli.workers.dev";
 const GEMINI_HOST = ["generativelanguage", "googleapis", "com"].join(".");
 
 const ERROR_NOTES = {
