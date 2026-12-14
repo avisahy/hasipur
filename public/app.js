@@ -20,6 +20,7 @@ const els = {
   instructionsForm: document.getElementById("instructionsForm"),
   instructionsInput: document.getElementById("instructionsInput"),
   generateBtn: document.getElementById("generateBtn"),
+  generateStatus: document.getElementById("generateStatus"),
   player: document.getElementById("player"),
   title: document.getElementById("storyTitle"),
   save: document.getElementById("saveBtn"),
@@ -322,8 +323,17 @@ if (els.instructionsForm) {
     if (els.instructionsInput) els.instructionsInput.disabled = true;
     if (els.generateBtn) {
       els.generateBtn.disabled = true;
-      els.generateBtn.textContent = "כותב סיפור...";
+      els.generateBtn.textContent = "מכין סיפור...";
     }
+    if (els.generateStatus) {
+      els.generateStatus.textContent = "הסיפור שלך עכשיו בהכנה, זה יכול לקחת כמה שניות...";
+    }
+
+    const slowNoticeTimer = setTimeout(() => {
+      if (state.generating && els.generateStatus) {
+        els.generateStatus.textContent = "עדיין כותב את הסיפור, עוד רגע...";
+      }
+    }, 12000);
 
     try {
       const result = await generateStoryFromInstructions(instructions);
@@ -331,11 +341,15 @@ if (els.instructionsForm) {
         els.instructionsInput.value = "";
       }
     } finally {
+      clearTimeout(slowNoticeTimer);
       state.generating = false;
       if (els.instructionsInput) els.instructionsInput.disabled = false;
       if (els.generateBtn) {
         els.generateBtn.disabled = false;
         els.generateBtn.textContent = "צור סיפור";
+      }
+      if (els.generateStatus) {
+        els.generateStatus.textContent = "";
       }
     }
   });
