@@ -49,7 +49,6 @@ export default {
       });
     }
 
-    /* מנוטרל זמנית לבדיקת התקיעה
     if (env.STORY_RATE_LIMITER) {
       const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
       const windowBucket = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS);
@@ -61,7 +60,6 @@ export default {
         return fail("rate_limited", 429, { reason: "user_5m_limit" });
       }
     }
-    */
 
     let body;
     try {
@@ -82,9 +80,9 @@ export default {
       return fail("missing_api_key", 500);
     }
 
-    const primaryModel = String(env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+    const primaryModel = String(env.GEMINI_MODEL || "gemini-3.8-flash").trim();
     const fallbackModel = String(
-      env.GEMINI_FALLBACK_MODEL || "gemini-2.5-flash-lite"
+      env.GEMINI_FALLBACK_MODEL || "gemini-3.6-flash"
     ).trim();
     const modelsToTry =
       fallbackModel && fallbackModel !== primaryModel
@@ -102,10 +100,7 @@ export default {
         }
       ],
       generationConfig: {
-        maxOutputTokens: 2048,
-        thinkingConfig: {
-          thinkingBudget: 0
-        }
+        maxOutputTokens: 2048
       }
     });
 
@@ -126,7 +121,7 @@ export default {
             "x-goog-api-key": env.GEMINI_API_KEY
           },
           body: requestPayload,
-          signal: AbortSignal.timeout(15000)
+          signal: AbortSignal.timeout(45000)
         });
       } catch (err) {
         return fail("upstream_unreachable", 502, {
