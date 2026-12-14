@@ -476,24 +476,27 @@ async function handleAdminApi(request, env, ctx, pathname) {
   }
   await ensureSchema(env);
 
-  if (pathname === "/api/admin/login" && request.method === "POST") {
+    if (pathname === "/api/admin/login" && request.method === "POST") {
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS login_attempts (
       ip TEXT PRIMARY KEY,
       attempts INTEGER NOT NULL,
       locked_until INTEGER NOT NULL
     )`).run();
 
-    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const rawIp = request.headers.get("CF-Connecting-IP") || "";
+    const ua = (request.headers.get("User-Agent") || "").slice(0, 60);
+    const clientKey = rawIp ? rawIp : `anon:${ua}`;
+
     const now = Date.now();
     const MAX_ATTEMPTS = 3;
     const LOCK_DURATION_MS = 15 * 60 * 1000;
 
     const record = await env.DB.prepare(
       "SELECT attempts, locked_until FROM login_attempts WHERE ip = ?"
-    ).bind(ip).first().catch(() => null);
+    ).bind(clientKey).first().catch(() => null);
 
-    if (record && record.locked_until > now) {
-      const minutesLeft = Math.ceil((record.locked_until - now) / 60000);
+    if (record && Number(record.locked_until) > now) {
+      const minutesLeft = Math.max(1, Math.ceil((Number(record.locked_until) - now) / 60000));
       return json({ error: `יותר מדי ניסיונות כושלים. הגישה נחסמה ל-${minutesLeft} דקות.` }, 429);
     }
 
@@ -502,13 +505,14 @@ async function handleAdminApi(request, env, ctx, pathname) {
     const valid = await verifyAdminPassword(password, env);
 
     if (!valid) {
-      const prevAttempts = record && record.locked_until <= now ? 0 : (record?.attempts || 0);
+      const isExpiredLock = record && Number(record.locked_until) > 0 && Number(record.locked_until) <= now;
+      const prevAttempts = isExpiredLock ? 0 : Number(record?.attempts || 0);
       const nextAttempts = prevAttempts + 1;
       const lockedUntil = nextAttempts >= MAX_ATTEMPTS ? now + LOCK_DURATION_MS : 0;
 
       await env.DB.prepare(
-        "INSERT OR REPLACE INTO login_attempts (ip, attempts, locked_until) VALUES (?, ?, ?)"
-      ).bind(ip, nextAttempts, lockedUntil).run();
+        "INSERT INTO login_attempts (ip, attempts, locked_until) VALUES (?, ?, ?) ON CONFLICT(ip) DO UPDATE SET attempts = excluded.attempts, locked_until = excluded.locked_until"
+      ).bind(clientKey, nextAttempts, lockedUntil).run();
 
       if (lockedUntil > 0) {
         return json({ error: "הזנת סיסמה שגויה 3 פעמים. הכניסה ננעלה ל-15 דקות." }, 429);
@@ -517,10 +521,11 @@ async function handleAdminApi(request, env, ctx, pathname) {
       return json({ error: `סיסמה שגויה. נותרו עוד ${left} ניסיונות לפני נעילה.` }, 401);
     }
 
-    await env.DB.prepare("DELETE FROM login_attempts WHERE ip = ?").bind(ip).run();
+    await env.DB.prepare("DELETE FROM login_attempts WHERE ip = ?").bind(clientKey).run();
     const token = await signAdminToken(env);
     return jsonWithCookie({ ok: true }, 200, buildSessionCookie(token, TOKEN_TTL_SEC));
   }
+
 
   if (pathname === "/api/admin/logout" && request.method === "POST") {
     return jsonWithCookie({ ok: true }, 200, buildSessionCookie("", 0));
