@@ -6,7 +6,7 @@ const SYSTEM_RULES = [
 
 const MAX_INSTRUCTIONS_LEN = 1500;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
-const ALLOWED_ORIGIN = "https://hasipur.sheli.workers.dev";
+const ALLOWED_ORIGIN = "https://workers.dev";
 const GEMINI_HOST = ["generativelanguage", "googleapis", "com"].join(".");
 
 const ERROR_NOTES = {
@@ -30,6 +30,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname === "/favicon.ico") {
+      return Response.redirect(new URL("/icons/icon-192.png", url.origin), 302);
+    }
+
     if (url.pathname !== "/api/story") {
       return env.ASSETS.fetch(request);
     }
@@ -45,6 +49,7 @@ export default {
       });
     }
 
+    /* מנוטרל זמנית לבדיקת התקיעה
     if (env.STORY_RATE_LIMITER) {
       const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
       const windowBucket = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS);
@@ -56,6 +61,7 @@ export default {
         return fail("rate_limited", 429, { reason: "user_5m_limit" });
       }
     }
+    */
 
     let body;
     try {
@@ -76,9 +82,9 @@ export default {
       return fail("missing_api_key", 500);
     }
 
-    const primaryModel = String(env.GEMINI_MODEL || "gemini-3.8-flash").trim();
+    const primaryModel = String(env.GEMINI_MODEL || "gemini-2.5-flash").trim();
     const fallbackModel = String(
-      env.GEMINI_FALLBACK_MODEL || "gemini-3.6-flash"
+      env.GEMINI_FALLBACK_MODEL || "gemini-2.5-flash-lite"
     ).trim();
     const modelsToTry =
       fallbackModel && fallbackModel !== primaryModel
@@ -119,7 +125,8 @@ export default {
             "Content-Type": "application/json",
             "x-goog-api-key": env.GEMINI_API_KEY
           },
-          body: requestPayload
+          body: requestPayload,
+          signal: AbortSignal.timeout(15000)
         });
       } catch (err) {
         return fail("upstream_unreachable", 502, {
@@ -166,7 +173,7 @@ export default {
       });
     }
 
-    return json({ story }, 200);
+    return json({ story, model }, 200);
   }
 };
 
@@ -213,7 +220,6 @@ function fail(code, httpStatus, extra = {}) {
     ...extra
   };
   console.error("[/api/story]", JSON.stringify(debug));
-  // הוספנו את debug לתשובה כדי שתראה אותו מיד בקונסול (story-api.js כבר מדפיס data.debug!)
   return json({ error: code, debug }, httpStatus);
 }
 
