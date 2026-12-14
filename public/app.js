@@ -116,7 +116,6 @@ async function generateStoryFromInstructions(instructions, customTitle = "") {
   }
   return fallback;
 }
-
 function isSaved(storyId) {
   return Boolean(state.saved.find((s) => s.id === storyId));
 }
@@ -219,6 +218,7 @@ async function refreshSaved() {
   renderHistoryList();
   updatePlayerView();
 }
+
 function updatePlayerView() {
   if (!state.current) return;
   const total = state.current.paragraphs.length;
@@ -258,7 +258,6 @@ function selectStory(story, { resetPosition = false } = {}) {
   renderHistoryList();
   updatePlayerView();
 }
-
 function jumpBy(delta) {
   if (!state.current) return;
   const total = state.current.paragraphs.length;
@@ -454,9 +453,27 @@ async function init() {
       window.SpeechController.populateHebrewVoices(els.voiceSelect);
     });
   }
-  const res = await fetch("./stories.json");
-  const raw = await res.json();
-  state.stories = [...raw].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  let activeStories = [];
+  try {
+    const remoteRes = await fetch("/api/stories");
+    if (remoteRes.ok) {
+      const data = await remoteRes.json();
+      if (Array.isArray(data?.stories) && data.stories.length > 0) {
+        activeStories = data.stories;
+      }
+    }
+  } catch {}
+
+  if (!activeStories.length) {
+    try {
+      const localRes = await fetch("./stories.json");
+      const raw = await localRes.json();
+      if (Array.isArray(raw)) activeStories = raw;
+    } catch {}
+  }
+
+  state.stories = [...activeStories].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   await refreshSaved();
   const items = getFilteredStories();
   renderStoryList();
