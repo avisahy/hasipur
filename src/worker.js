@@ -213,7 +213,8 @@ function fail(code, httpStatus, extra = {}) {
     ...extra
   };
   console.error("[/api/story]", JSON.stringify(debug));
-  return json({ error: code }, httpStatus);
+  // הוספנו את debug לתשובה כדי שתראה אותו מיד בקונסול (story-api.js כבר מדפיס data.debug!)
+  return json({ error: code, debug }, httpStatus);
 }
 
 function json(payload, status) {
