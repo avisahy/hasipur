@@ -26,6 +26,7 @@ const ALLOWED_ORIGIN = "https://" + ["hasipur", "sheli", "workers", "dev"].join(
 const GEMINI_HOST = ["generativelanguage", "googleapis", "com"].join(".");
 const TOKEN_TTL_SEC = 24 * 60 * 60;
 const COOKIE_NAME = "hasipur_admin_sess";
+const TURNSTILE_HOST = ["challenges", "cloudflare", "com"].join(".");
 
 const ERROR_NOTES = {
   method_not_allowed: "הבקשה חייבת להיות POST",
@@ -82,10 +83,12 @@ function withSecurityHeaders(response, pathname = "") {
   if (pathname.startsWith("/admin")) {
     headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   }
+  const tsOrigin = "https://" + TURNSTILE_HOST;
   headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cloudflare.com; frame-src https://cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://cloudflare.com; frame-ancestors 'none';"
+    `default-src 'self'; script-src 'self' 'unsafe-inline' ${tsOrigin}; frame-src ${tsOrigin}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${tsOrigin}; frame-ancestors 'none';`
   );
+
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -290,7 +293,8 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
       return fail("forbidden_origin", 403, { reason: "missing_turnstile" }, false);
     }
 
-    const verifyRes = await fetch("https://cloudflare.com", {
+    const verifyUrl = `https://${TURNSTILE_HOST}/turnstile/v0/siteverify`;
+    const verifyRes = await fetch(verifyUrl, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -299,6 +303,7 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
         remoteip: rawIp
       })
     });
+
     const verifyData = await verifyRes.json().catch(() => ({ success: false }));
 
     if (!verifyData.success) {
