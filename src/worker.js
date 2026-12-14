@@ -426,6 +426,12 @@ async function handleAdminApi(request, env, ctx, pathname) {
   await ensureSchema(env);
 
   if (pathname === "/api/admin/login" && request.method === "POST") {
+      if (pathname === "/api/admin/login" && request.method === "POST") {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS login_attempts (
+      ip TEXT PRIMARY KEY,
+      attempts INTEGER NOT NULL,
+      locked_until INTEGER NOT NULL
+    )`).run();
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     const now = Date.now();
     const MAX_ATTEMPTS = 3;
