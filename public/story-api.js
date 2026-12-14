@@ -24,18 +24,40 @@
       .filter(Boolean);
   }
 
-  function buildTitleFromInstructions(instructions, customTitle) {
-    const explicit = (customTitle || "").trim();
-    if (explicit) return explicit;
+  function cleanTitle(rawTitle) {
+    return String(rawTitle || "")
+      .replace(/^#+\s*/, "")
+      .replace(/^כותרת\s*:\s*/i, "")
+      .replace(/[*_"״']/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
 
+  function buildFallbackTitle(instructions) {
     const clean = String(instructions || "").replace(/\s+/g, " ").trim();
     if (!clean) return "סיפור אישי";
-    return clean.length <= 42 ? clean : `${clean.slice(0, 41).trim()}…`;
+    if (clean.length <= 42) return clean;
+    const cut = clean.slice(0, 42);
+    const lastSpace = cut.lastIndexOf(" ");
+    return `${(lastSpace > 15 ? cut.slice(0, lastSpace) : cut).trim()}…`;
   }
 
   function buildCustomStory(text, instructions, audience, customTitle) {
-    const paragraphs = splitStoryParagraphs(text);
-    const title = buildTitleFromInstructions(instructions, customTitle);
+    const allParagraphs = splitStoryParagraphs(text);
+    const explicit = cleanTitle(customTitle);
+
+    let title = explicit;
+    let paragraphs = allParagraphs;
+
+    if (!title && allParagraphs.length > 1 && allParagraphs[0].length <= 65) {
+      title = cleanTitle(allParagraphs[0]);
+      paragraphs = allParagraphs.slice(1);
+    }
+
+    if (!title) {
+      title = buildFallbackTitle(instructions);
+    }
+
     return {
       id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       title,
