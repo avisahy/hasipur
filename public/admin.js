@@ -1,1 +1,318 @@
-1
+(() => {
+  const TOKEN_KEY = "hasipur_admin_token_v1";
+  let state = { token: sessionStorage.getItem(TOKEN_KEY) || "", data: null };
+
+  const $ = (id) => document.getElementById(id);
+
+  async function api(path, options = {}) {
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
+    const res = await fetch(path, { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && path !== "/api/admin/login") {
+      logout();
+      throw new Error("פג תוקף ההתחברות");
+    }
+    if (!res.ok) throw new Error(data.error || `שגיאה ${res.status}`);
+    return data;
+  }
+
+  function logout() {
+    state.token = "";
+    sessionStorage.removeItem(TOKEN_KEY);
+    $("adminApp").hidden = true;
+    $("logoutBtn").hidden = true;
+    $("loginPanel").hidden = false;
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderStats(logs) {
+    const total = logs.length;
+    const okCount = logs.filter((l) => l.status === "ok").length;
+    const errCount = total - okCount;
+    const latencies = logs.filter((l) => l.status === "ok" && l.latency_ms).map((l) => l.latency_ms);
+    const avgSec = latencies.length
+      ? (latencies.reduce((a, b) => a + b, 0) / latencies.length / 1000).toFixed(1) + " שנ׳"
+      : "-";
+
+    $("kpiGrid").innerHTML = `
+      <div class="stat-card"><small>סה״כ שאילתות (30 יום)</small><strong>${total}</strong></div>
+      <div class="stat-card"><small>הצליחו</small><strong style="color:#6ee7b7;">${okCount}</strong></div>
+      <div class="stat-card"><small>נחסמו / שגיאות</small><strong style="color:var(--danger);">${errCount}</strong></div>
+      <div class="stat-card"><small>זמן תגובה ממוצע</small><strong>${avgSec}</strong></div>
+    `;
+
+    const modelCounts = {};
+    const audienceCounts = { "מבוגר": 0, "נוער": 0, "ילד": 0 };
+    for (const l of logs) {
+      if (l.model) modelCounts[l.model] = (modelCounts[l.model] || 0) + 1;
+      if (l.audience && audienceCounts[l.audience] !== undefined) audienceCounts[l.audience]++;
+    }
+
+    const rows = [
+      ...Object.entries(audienceCounts).map(([label, val]) => ({ label: `קהל: ${label}`, val, err: false })),
+      ...Object.entries(modelCounts).map(([label, val]) => ({ label, val, err: false }))
+    ];
+    const maxVal = Math.max(1, ...rows.map((r) => r.val));
+
+    $("chartsContainer").innerHTML = rows.length
+      ? rows.map((r) => `
+          <div class="bar-row">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.label)}</span>
+            <div class="bar-track"><div class="bar-fill ${r.err ? "err" : ""}" style="width:${Math.round((r.val / maxVal) * 100)}%"></div></div>
+            <strong>${r.val}</strong>
+          </div>
+        `).join("")
+      : `<p class="status">אין עדיין מספיק נתונים לגרפים.</p>`;
+  }
+  function renderLogs(logs) {
+    const tbody = $("logsTableBody");
+    if (!logs.length) {
+      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">אין עדיין רשומות ביומן.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = logs.map((l) => {
+      const dateStr = new Date(l.created_at).toLocaleString("he-IL", {
+        day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
+      });
+      const loc = [l.country, l.city].filter(Boolean).join(", ");
+      const statusBadge = l.status === "ok"
+        ? `<span class="badge ok">הצלחה</span>`
+        : `<span class="badge ${escapeHtml(l.status)}">${escapeHtml(l.error_code || l.status)}</span>`;
+      const sec = l.latency_ms ? `${(l.latency_ms / 1000).toFixed(1)}s` : "-";
+      const debugLine = l.debug_detail ? `<div class="mono">${escapeHtml(l.debug_detail)}</div>` : "";
+
+      return `
+        <tr>
+          <td style="white-space:nowrap;">${escapeHtml(dateStr)}</td>
+          <td><div>${escapeHtml(loc)}</div><div class="mono">${escapeHtml(l.masked_ip)}</div></td>
+          <td>${escapeHtml(l.audience || "-")}</td>
+          <td style="max-width:260px;">${escapeHtml(l.prompt || "-")}${debugLine}</td>
+          <td>${statusBadge}<div class="mono">${escapeHtml(l.model || "")}</div></td>
+          <td>${sec}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function renderStories(stories) {
+    const container = $("adminStoriesList");
+    if (!stories.length) {
+      container.innerHTML = `<p class="status">אין עדיין סיפורים נוספים במסד הנתונים (מוצגים רק סיפורי ברירת המחדל מ-stories.json).</p>`;
+      return;
+    }
+
+    container.innerHTML = stories.map((s) => `
+      <div class="history-row">
+        <div class="story-item" style="cursor:default;">
+          <span class="history-title">${escapeHtml(s.title)}</span>
+          <small>${escapeHtml(s.audience)} · ${s.paragraphs.length} פסקאות</small>
+        </div>
+        <button type="button" class="btn small" data-edit="${escapeHtml(s.id)}">ערוך</button>
+        <button type="button" class="btn small danger" data-del="${escapeHtml(s.id)}">מחק</button>
+      </div>
+    `).join("");
+
+    container.querySelectorAll("[data-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const story = stories.find((item) => item.id === btn.dataset.edit);
+        if (!story) return;
+        $("editStoryId").value = story.id;
+        $("storyAudience").value = story.audience;
+        $("storyTitleInput").value = story.title;
+        $("storyBodyInput").value = story.paragraphs.join("\n\n");
+        $("cancelEditBtn").hidden = false;
+        $("storyTitleInput").focus();
+      });
+    });
+
+    container.querySelectorAll("[data-del]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("למחוק את הסיפור מהספרייה הציבורית?")) return;
+        await api("/api/admin/stories", {
+          method: "DELETE",
+          body: JSON.stringify({ id: btn.dataset.del })
+        });
+        await loadOverview();
+      });
+    });
+  }
+
+  function fillSettings(settings) {
+    $("setAiEnabled").checked = settings.ai_enabled !== "false";
+    $("setPrimaryModel").value = settings.primary_model || "";
+    $("setFallbackModel").value = settings.fallback_model || "";
+    $("setSystemRules").value = settings.system_rules || "";
+    $("setBlockedWords").value = settings.blocked_words || "";
+  }
+
+  async function loadOverview() {
+    const data = await api("/api/admin/overview");
+    state.data = data;
+    renderStats(data.logs || []);
+    renderLogs(data.logs || []);
+    renderStories(data.stories || []);
+    fillSettings(data.settings || {});
+  }
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("loginStatus").textContent = "מתחבר...";
+    try {
+      const res = await api("/api/admin/login", {
+        method: "POST",
+        body: JSON.stringify({ password: $("loginPassword").value })
+      });
+      state.token = res.token;
+      sessionStorage.setItem(TOKEN_KEY, res.token);
+      $("loginPassword").value = "";
+      $("loginStatus").textContent = "";
+      $("loginPanel").hidden = true;
+      $("adminApp").hidden = false;
+      $("logoutBtn").hidden = false;
+      await loadOverview();
+    } catch (err) {
+      $("loginStatus").textContent = err.message;
+    }
+  });
+
+  $("logoutBtn").addEventListener("click", logout);
+  $("refreshBtn").addEventListener("click", () => loadOverview().catch(alert));
+
+  $("adminTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-tab]");
+    if (!btn) return;
+    const target = btn.dataset.tab;
+    $("adminTabs").querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c === btn));
+    ["stats", "library", "settings"].forEach((t) => {
+      $(`tab-${t}`).hidden = t !== target;
+    });
+  });
+
+  $("clearLogsBtn").addEventListener("click", async () => {
+    if (!confirm("למחוק את כל היסטוריית הלוגים?")) return;
+    await api("/api/admin/logs", { method: "DELETE" });
+    await loadOverview();
+  });
+
+  $("exportBtn").addEventListener("click", () => {
+    if (!state.data) return;
+    const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `hasipur-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+  });
+
+  $("aiFillBtn").addEventListener("click", async () => {
+    const prompt = $("storyPromptAi").value.trim();
+    if (!prompt) return $("storyPromptAi").focus();
+    const audience = $("storyAudience").value;
+    $("aiFillBtn").disabled = true;
+    $("aiFillStatus").textContent = "מייצר טיוטה...";
+    try {
+      const res = await api("/api/admin/generate", {
+        method: "POST",
+        body: JSON.stringify({ instructions: `קהל יעד: ${audience}.\n${prompt}`, audience })
+      });
+      const parts = String(res.story || "").split(/\n\s*\n+/).map((p) => p.trim()).filter(Boolean);
+      if (parts.length > 1 && parts[0].length <= 65) {
+        $("storyTitleInput").value = parts[0].replace(/^#+\s*|[*_"״']/g, "").trim();
+        $("storyBodyInput").value = parts.slice(1).join("\n\n");
+      } else {
+        $("storyBodyInput").value = parts.join("\n\n");
+      }
+      $("aiFillStatus").textContent = `הטיוטה מוכנה (${res.model})`;
+    } catch (err) {
+      $("aiFillStatus").textContent = err.message;
+    } finally {
+      $("aiFillBtn").disabled = false;
+    }
+  });
+
+  $("cancelEditBtn").addEventListener("click", () => {
+    $("editStoryId").value = "";
+    $("storyTitleInput").value = "";
+    $("storyBodyInput").value = "";
+    $("cancelEditBtn").hidden = true;
+  });
+
+  $("storyForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("storyFormStatus").textContent = "שומר...";
+    try {
+      await api("/api/admin/stories", {
+        method: "POST",
+        body: JSON.stringify({
+          id: $("editStoryId").value || undefined,
+          audience: $("storyAudience").value,
+          title: $("storyTitleInput").value,
+          text: $("storyBodyInput").value
+        })
+      });
+      $("editStoryId").value = "";
+      $("storyTitleInput").value = "";
+      $("storyBodyInput").value = "";
+      $("cancelEditBtn").hidden = true;
+      $("storyFormStatus").textContent = "נשמר בהצלחה לספרייה!";
+      await loadOverview();
+    } catch (err) {
+      $("storyFormStatus").textContent = err.message;
+    }
+  });
+
+  $("settingsForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("settingsStatus").textContent = "שומר הגדרות...";
+    try {
+      await api("/api/admin/settings", {
+        method: "POST",
+        body: JSON.stringify({
+          ai_enabled: $("setAiEnabled").checked ? "true" : "false",
+          primary_model: $("setPrimaryModel").value.trim(),
+          fallback_model: $("setFallbackModel").value.trim(),
+          system_rules: $("setSystemRules").value.trim(),
+          blocked_words: $("setBlockedWords").value.trim()
+        })
+      });
+      $("settingsStatus").textContent = "ההגדרות נשמרו ונכנסו לתוקף מיד.";
+    } catch (err) {
+      $("settingsStatus").textContent = err.message;
+    }
+  });
+
+  $("passwordForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("passwordStatus").textContent = "מעדכן סיסמה...";
+    try {
+      const res = await api("/api/admin/password", {
+        method: "POST",
+        body: JSON.stringify({
+          currentPassword: $("curPassInput").value,
+          newPassword: $("newPassInput").value
+        })
+      });
+      state.token = res.token;
+      sessionStorage.setItem(TOKEN_KEY, res.token);
+      $("curPassInput").value = "";
+      $("newPassInput").value = "";
+      $("passwordStatus").textContent = "הסיסמה עודכנה בהצלחה!";
+    } catch (err) {
+      $("passwordStatus").textContent = err.message;
+    }
+  });
+
+  if (state.token) {
+    $("loginPanel").hidden = true;
+    $("adminApp").hidden = false;
+    $("logoutBtn").hidden = false;
+    loadOverview().catch(logout);
+  }
+})();
