@@ -68,15 +68,18 @@ export default {
     }
 
     const assetRes = await env.ASSETS.fetch(request);
-    return withSecurityHeaders(assetRes);
+    return withSecurityHeaders(assetRes, url.pathname);
   }
 };
 
-function withSecurityHeaders(response) {
+function withSecurityHeaders(response, pathname = "") {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (pathname.startsWith("/admin")) {
+    headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  }
   headers.set(
     "Content-Security-Policy",
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none';"
@@ -116,11 +119,15 @@ async function ensureSchema(env) {
       model TEXT,
       latency_ms INTEGER
     )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS login_attempts (
+      ip TEXT PRIMARY KEY,
+      attempts INTEGER NOT NULL,
+      locked_until INTEGER NOT NULL
+    )`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_logs_created ON query_logs(created_at DESC)`)
   ]);
   schemaReady = true;
 }
-
 async function getSettingsMap(env) {
   const defaults = {
     ai_enabled: "true",
@@ -191,6 +198,7 @@ function logQueryAsync(env, ctx, entry) {
   })();
   if (ctx?.waitUntil) ctx.waitUntil(task);
 }
+
 async function handlePublicStories(env) {
   if (!env.DB) return json({ stories: [] }, 200);
   try {
@@ -230,6 +238,11 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
     }, isAdminTest);
   }
 
+  const contentLength = Number(request.headers.get("Content-Length") || 0);
+  if (contentLength > 12000) {
+    return fail("bad_request", 413, { reason: "payload_too_large" }, isAdminTest);
+  }
+
   const settings = await getSettingsMap(env);
 
   if (!isAdminTest && settings.ai_enabled === "false") {
@@ -248,7 +261,6 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
       return fail("rate_limited", 429, { reason: "user_limit" }, false);
     }
   }
-
   let body;
   try {
     body = await request.json();
@@ -263,7 +275,14 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
 
   const audienceMatch = rawInstructions.match(/^קהל יעד:\s*([^\.\n]+)/);
   const parsedAudience = audienceMatch ? audienceMatch[1].trim() : (body?.audience || "מבוגר");
-  const cleanPrompt = rawInstructions.replace(/^קהל יעד:\s*[^\.\n]+\.?\s*\n?/, "").trim();
+  const cleanPrompt = rawInstructions
+    .replace(/^קהל יעד:\s*[^\.\n]+\.?\s*\n?/, "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .trim();
+
+  if (cleanPrompt.length < 3) {
+    return fail("missing_instructions", 400, {}, isAdminTest);
+  }
 
   const blockedList = String(settings.blocked_words || "")
     .split(/[\n,]+/)
@@ -408,18 +427,40 @@ async function handleAdminApi(request, env, ctx, pathname) {
 
   if (pathname === "/api/admin/login" && request.method === "POST") {
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-    if (env.STORY_RATE_LIMITER) {
-      const bucket = Math.floor(Date.now() / (60 * 1000));
-      const { success } = await env.STORY_RATE_LIMITER.limit({ key: `admin_login:${ip}:${bucket}` });
-      if (!success) return json({ error: "יותר מדי ניסיונות התחברות. נסה בעוד דקה." }, 429);
+    const now = Date.now();
+    const MAX_ATTEMPTS = 3;
+    const LOCK_DURATION_MS = 15 * 60 * 1000;
+
+    const record = await env.DB.prepare(
+      "SELECT attempts, locked_until FROM login_attempts WHERE ip = ?"
+    ).bind(ip).first().catch(() => null);
+
+    if (record && record.locked_until > now) {
+      const minutesLeft = Math.ceil((record.locked_until - now) / 60000);
+      return json({ error: `יותר מדי ניסיונות כושלים. הגישה נחסמה ל-${minutesLeft} דקות.` }, 429);
     }
 
     const body = await request.json().catch(() => ({}));
     const password = String(body?.password || "");
     const valid = await verifyAdminPassword(password, env);
+
     if (!valid) {
-      return json({ error: "סיסמה שגויה" }, 401);
+      const prevAttempts = record && record.locked_until <= now ? 0 : (record?.attempts || 0);
+      const nextAttempts = prevAttempts + 1;
+      const lockedUntil = nextAttempts >= MAX_ATTEMPTS ? now + LOCK_DURATION_MS : 0;
+
+      await env.DB.prepare(
+        "INSERT OR REPLACE INTO login_attempts (ip, attempts, locked_until) VALUES (?, ?, ?)"
+      ).bind(ip, nextAttempts, lockedUntil).run();
+
+      if (lockedUntil > 0) {
+        return json({ error: "הזנת סיסמה שגויה 3 פעמים. הכניסה ננעלה ל-15 דקות." }, 429);
+      }
+      const left = MAX_ATTEMPTS - nextAttempts;
+      return json({ error: `סיסמה שגויה. נותרו עוד ${left} ניסיונות לפני נעילה.` }, 401);
     }
+
+    await env.DB.prepare("DELETE FROM login_attempts WHERE ip = ?").bind(ip).run();
 
     const token = await signAdminToken(env);
     return json({ token }, 200);
