@@ -49,7 +49,6 @@
       </div>
     </header>
 
-    <!-- מסך התחברות -->
     <section class="panel" id="loginPanel">
       <h2 class="section-title" style="margin-bottom:10px;">התחברות אדמין</h2>
       <form id="loginForm" class="field-grid">
@@ -61,15 +60,12 @@
       </form>
     </section>
 
-    <!-- לוח בקרה ראשי -->
     <div id="adminApp" hidden>
       <div class="chips" id="adminTabs">
         <button type="button" class="chip active" data-tab="stats">גרפים ולוגים</button>
         <button type="button" class="chip" data-tab="library">סיפורי ספרייה</button>
         <button type="button" class="chip" data-tab="settings">הגדרות ואבטחה</button>
       </div>
-
-      <!-- טאב 1: גרפים ולוגים -->
       <section id="tab-stats">
         <div class="stats-grid" id="kpiGrid"></div>
 
@@ -83,7 +79,7 @@
             <h2 class="section-title">יומן שאילתות אחרונות (IP ממוסך ומיקום)</h2>
             <div class="row-actions" style="margin:0;">
               <button type="button" class="btn small" id="refreshBtn">רענן</button>
-              <button type="button" class="btn small" id="exportBtn">ייצוא JSON</button>
+              <button type="button" class="btn small" id="exportBtn">ייצוא לוגים</button>
               <button type="button" class="btn small danger" id="clearLogsBtn">נקה לוגים</button>
             </div>
           </div>
@@ -105,7 +101,6 @@
         </div>
       </section>
 
-      <!-- טאב 2: ניהול סיפורי ספרייה -->
       <section id="tab-library" hidden>
         <div class="panel">
           <h2 class="section-title" style="margin-bottom:10px;">הוספה / עריכת סיפור קבוע בספרייה</h2>
@@ -119,7 +114,7 @@
               </select>
               <input type="text" id="storyTitleInput" placeholder="כותרת הסיפור" required />
             </div>
-            <textarea id="storyPromptAi" rows="2" placeholder="אופציונלי: כתוב רעיון ולחץ 'צור עם AI' כדי למלא אוטומטית..."></textarea>
+            <textarea id="storyPromptAi" rows="2" placeholder="אופציונלי: כתוב רעיון ולחץ 'צור טיוטה עם AI' כדי למלא אוטומטית..."></textarea>
             <div class="row-actions" style="margin-top:0;">
               <button type="button" class="btn small" id="aiFillBtn">צור טיוטה עם AI</button>
               <span class="status" id="aiFillStatus" style="margin:0;"></span>
@@ -134,15 +129,20 @@
         </div>
 
         <div class="panel">
-          <h2 class="section-title" style="margin-bottom:10px;">סיפורים שמורים במסד הנתונים (D1)</h2>
+          <div class="history-head">
+            <h2 class="section-title">סיפורים שמורים בספרייה (D1)</h2>
+            <div class="row-actions" style="margin:0;">
+              <button type="button" class="btn small" id="importJsonBtn">ייבא סיפורי ברירת מחדל (JSON)</button>
+              <button type="button" class="btn small" id="downloadStoriesJsonBtn">הורד stories.json מעודכן</button>
+            </div>
+          </div>
+          <p class="status" id="importStatus" style="margin-bottom:10px;"></p>
           <div class="story-list" id="adminStoriesList" style="max-height:none;"></div>
         </div>
       </section>
-
-      <!-- טאב 3: הגדרות ואבטחה -->
       <section id="tab-settings" hidden>
         <div class="panel">
-          <h2 class="section-title" style="margin-bottom:10px;">הגדרות מערכת ומודלים (ללא קוד)</h2>
+          <h2 class="section-title" style="margin-bottom:10px;">הגדרות מערכת ומודלים (נטענות מהמערכת וניתנות לעריכה)</h2>
           <form id="settingsForm" class="field-grid">
             <label class="toggle-line">
               <input type="checkbox" id="setAiEnabled" checked />
@@ -150,19 +150,19 @@
             </label>
             <label>
               <small style="color:var(--muted);">מודל ראשי (Primary Model)</small>
-              <input type="text" id="setPrimaryModel" placeholder="gemini-3.8-flash" />
+              <input type="text" id="setPrimaryModel" required />
             </label>
             <label>
               <small style="color:var(--muted);">מודל גיבוי (Fallback Model)</small>
-              <input type="text" id="setFallbackModel" placeholder="gemini-3.5-flash-lite" />
+              <input type="text" id="setFallbackModel" required />
             </label>
             <label>
               <small style="color:var(--muted);">הוראות מערכת למודל (SYSTEM_RULES)</small>
-              <textarea id="setSystemRules" rows="4"></textarea>
+              <textarea id="setSystemRules" rows="4" required></textarea>
             </label>
             <label>
-              <small style="color:var(--muted);">מילים חסומות (מופרדות בפסיק או ירידת שורה)</small>
-              <textarea id="setBlockedWords" rows="2" placeholder="מילה1, מילה2"></textarea>
+              <small style="color:var(--muted);">מילים וביטויים חסומים (מופרדים בפסיק או ירידת שורה)</small>
+              <textarea id="setBlockedWords" rows="5"></textarea>
             </label>
             <div class="row-actions">
               <button type="submit" class="btn primary">שמור הגדרות</button>
@@ -181,6 +181,13 @@
             </div>
             <p class="status" id="passwordStatus"></p>
           </form>
+        </div>
+
+        <div class="panel">
+          <h2 class="section-title" style="margin-bottom:6px;">ייצוא מלא של מסד הנתונים (Full Database Export)</h2>
+          <p class="sub" style="margin:0 0 12px;">מוריד קובץ JSON אחד הכולל את כל סיפורי הספרייה, ההגדרות וכל היסטוריית הלוגים לצורך גיבוי או מעבר לדאטה-בייס אחר.</p>
+          <button type="button" class="btn primary" id="exportFullDbBtn">ייצוא כל המידע (Full Backup)</button>
+          <p class="status" id="exportFullStatus"></p>
         </div>
       </section>
     </div>
