@@ -72,6 +72,7 @@
         `).join("")
       : `<p class="status">אין עדיין מספיק נתונים לגרפים.</p>`;
   }
+
   function renderLogs(logs) {
     const tbody = $("logsTableBody");
     if (!logs.length) {
@@ -102,11 +103,10 @@
       `;
     }).join("");
   }
-
   function renderStories(stories) {
     const container = $("adminStoriesList");
     if (!stories.length) {
-      container.innerHTML = `<p class="status">אין עדיין סיפורים נוספים במסד הנתונים (מוצגים רק סיפורי ברירת המחדל מ-stories.json).</p>`;
+      container.innerHTML = `<p class="status">אין עדיין סיפורים במסד הנתונים (D1). לחץ על "ייבא סיפורי ברירת מחדל (JSON)" כדי להעביר את כל הסיפורים לכאן.</p>`;
       return;
     }
 
@@ -148,8 +148,8 @@
 
   function fillSettings(settings) {
     $("setAiEnabled").checked = settings.ai_enabled !== "false";
-    $("setPrimaryModel").value = settings.primary_model || "";
-    $("setFallbackModel").value = settings.fallback_model || "";
+    $("setPrimaryModel").value = settings.primary_model || "gemini-3.8-flash";
+    $("setFallbackModel").value = settings.fallback_model || "gemini-3.5-flash-lite";
     $("setSystemRules").value = settings.system_rules || "";
     $("setBlockedWords").value = settings.blocked_words || "";
   }
@@ -162,6 +162,7 @@
     renderStories(data.stories || []);
     fillSettings(data.settings || {});
   }
+
   $("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("loginStatus").textContent = "מתחבר...";
@@ -204,13 +205,12 @@
 
   $("exportBtn").addEventListener("click", () => {
     if (!state.data) return;
-    const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(state.data.logs || [], null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `hasipur-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `hasipur-logs-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
   });
-
   $("aiFillBtn").addEventListener("click", async () => {
     const prompt = $("storyPromptAi").value.trim();
     if (!prompt) return $("storyPromptAi").focus();
@@ -268,6 +268,41 @@
     }
   });
 
+  $("importJsonBtn").addEventListener("click", async () => {
+    $("importJsonBtn").disabled = true;
+    $("importStatus").textContent = "מייבא סיפורים מתוך stories.json...";
+    try {
+      const localRes = await fetch("./stories.json");
+      const stories = await localRes.json();
+      const res = await api("/api/admin/import-stories", {
+        method: "POST",
+        body: JSON.stringify({ stories })
+      });
+      $("importStatus").textContent = `הייבוא הושלם! סונכרנו ${res.imported} סיפורים.`;
+      await loadOverview();
+    } catch (err) {
+      $("importStatus").textContent = "שגיאה בייבוא: " + err.message;
+    } finally {
+      $("importJsonBtn").disabled = false;
+    }
+  });
+
+  $("downloadStoriesJsonBtn").addEventListener("click", () => {
+    const list = (state.data?.stories || []).map((s) => ({
+      id: s.id,
+      source: "library",
+      audience: s.audience,
+      title: s.title,
+      paragraphs: s.paragraphs,
+      createdAt: s.created_at
+    }));
+    const blob = new Blob([JSON.stringify(list, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "stories.json";
+    a.click();
+  });
+
   $("settingsForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("settingsStatus").textContent = "שומר הגדרות...";
@@ -306,6 +341,24 @@
       $("passwordStatus").textContent = "הסיסמה עודכנה בהצלחה!";
     } catch (err) {
       $("passwordStatus").textContent = err.message;
+    }
+  });
+
+  $("exportFullDbBtn").addEventListener("click", async () => {
+    $("exportFullDbBtn").disabled = true;
+    $("exportFullStatus").textContent = "מכין קובץ ייצוא מלא...";
+    try {
+      const fullData = await api("/api/admin/export-all");
+      const blob = new Blob([JSON.stringify(fullData, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `hasipur-full-db-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      $("exportFullStatus").textContent = `הקובץ ירד בהצלחה (${fullData.library_stories.length} סיפורים, ${fullData.query_logs.length} לוגים).`;
+    } catch (err) {
+      $("exportFullStatus").textContent = "שגיאה בייצוא: " + err.message;
+    } finally {
+      $("exportFullDbBtn").disabled = false;
     }
   });
 
