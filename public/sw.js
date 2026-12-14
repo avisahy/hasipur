@@ -1,4 +1,4 @@
-const CACHE_NAME = "hasipur-cache-v9";
+const CACHE_NAME = "hasipur-cache-v10";
 
 const APP_SHELL = [
   "./",
@@ -50,7 +50,27 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  if (request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  if (request.method !== "GET") {
+    return;
+  }
+
+  // סנכרון סיפורי הספרייה מ-D1: קודם מהרשת, ואם אופליין – מהגרסה העדכנית ביותר שנשמרה במטמון
+  if (url.pathname === "/api/stories") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/")) {
     return;
   }
 
