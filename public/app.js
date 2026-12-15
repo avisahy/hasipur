@@ -9,6 +9,8 @@ const state = {
   armedDeleteTimer: null,
   armedClearAll: false,
   armedClearTimer: null,
+  armedUnsaveId: null,
+  armedUnsaveTimer: null,
   tabs: {
     online: { story: null, index: 0 },
     library: { story: null, index: 0 },
@@ -17,6 +19,7 @@ const state = {
   },
   generating: false
 };
+
 
 const els = {
   modeTabs: document.getElementById("modeTabs"),
