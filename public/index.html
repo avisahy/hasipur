@@ -55,6 +55,12 @@
     </section>
 
     <!-- טאב 3: שמורים במכשיר (אופליין) -->
+    <section class="panel" id="savedPanel" aria-label="שמורים במכשיר" hidden>
+      <div class="history-head">
+        <h2 class="section-title">שמורים במכשיר</h2>
+        <button type="button" class="btn small danger" id="clearHistoryBtn" hidden>מחק הכל</button>
+      </div>
+
       <div class="chips" id="historyTabs">
         <button type="button" class="chip active" data-history-tab="favorites">מועדפים</button>
         <button type="button" class="chip" data-history-tab="other">לא מועדפים</button>
@@ -63,7 +69,6 @@
       <p id="clearAllWarning" hidden style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(229,140,140,0.14);border:1px solid var(--danger);color:var(--danger);font-size:0.88rem;line-height:1.45;"></p>
 
       <div class="story-list" id="historyList"></div>
-    
       <p class="status" id="historyStatus"></p>
     </section>
 
@@ -80,7 +85,7 @@
 
       <p id="unsaveWarning" hidden style="margin:10px 0 0;padding:10px 12px;border-radius:10px;background:rgba(229,140,140,0.14);border:1px solid var(--danger);color:var(--danger);font-size:0.88rem;line-height:1.45;"></p>
 
-      <p class="current-line" id="currentParagraph"></p>   
+      <p class="current-line" id="currentParagraph"></p>
 
       <div class="controls" style="justify-content:space-between;gap:6px;">
         <button type="button" class="btn small" id="prevBtn">הקודם</button>
