@@ -23,6 +23,7 @@ const els = {
   libraryPanel: document.getElementById("libraryPanel"),
   savedPanel: document.getElementById("savedPanel"),
   list: document.getElementById("storyList"),
+  libraryStatus: document.getElementById("libraryStatus"),
   instructionsForm: document.getElementById("instructionsForm"),
   instructionsInput: document.getElementById("instructionsInput"),
   generateBtn: document.getElementById("generateBtn"),
@@ -57,6 +58,11 @@ function getCurrentStory() {
   return getActiveSlot().story;
 }
 
+function getUnsavedLibraryStories() {
+  const savedIds = new Set(state.saved.map((s) => s.id));
+  return state.stories.filter((s) => !savedIds.has(s.id));
+}
+
 function setMode(newMode) {
   window.SpeechController.clearPlayback();
   els.pause.disabled = true;
@@ -72,9 +78,12 @@ function setMode(newMode) {
   if (els.libraryPanel) els.libraryPanel.hidden = newMode !== "library";
   if (els.savedPanel) els.savedPanel.hidden = newMode !== "saved";
 
-  if (newMode === "library" && !state.tabs.library.story && state.stories[0]) {
-    selectStory(state.stories[0], { targetMode: "library" });
-    return;
+  if (newMode === "library") {
+    const unsaved = getUnsavedLibraryStories();
+    if (!state.tabs.library.story && unsaved[0]) {
+      selectStory(unsaved[0], { targetMode: "library" });
+      return;
+    }
   }
 
   if (newMode === "saved" && !state.tabs.saved.story && state.saved[0]) {
@@ -162,8 +171,19 @@ function getHistoryTag(story) {
 
 function renderStoryList() {
   const libraryStoryId = state.tabs.library.story?.id;
+  const items = getUnsavedLibraryStories();
   els.list.innerHTML = "";
-  for (const story of state.stories) {
+
+  if (!items.length) {
+    if (els.libraryStatus) {
+      els.libraryStatus.textContent = "כל סיפורי הספרייה כבר שמורים אצלך במכשיר.";
+    }
+    return;
+  }
+
+  if (els.libraryStatus) els.libraryStatus.textContent = "";
+
+  for (const story of items) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "story-item" + (libraryStoryId === story.id ? " selected" : "");
@@ -251,6 +271,7 @@ async function refreshSaved() {
   } catch {
     state.saved = [];
   }
+  renderStoryList();
   renderHistoryList();
   updatePlayerView();
 }
@@ -543,7 +564,6 @@ async function init() {
 
   state.stories = [...activeStories].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   await refreshSaved();
-  renderStoryList();
 
   if (navigator.onLine) {
     setMode("online");
