@@ -366,9 +366,7 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
 
   const primaryModel = settings.primary_model || "gemini-3.5-flash-lite";
   const fallbackModel = settings.fallback_model || "gemini-4-hydrogen";
-  // מנסה את המודל הראשי פעמיים (עם הפסקה של 2 שניות) ואז עובר לגיבוי
   const modelsToTry = [primaryModel, primaryModel, fallbackModel].filter(Boolean);
-
   const systemRules = settings.system_rules || DEFAULT_SYSTEM_RULES;
 
   const hardLengthAndSafetyRule =
@@ -391,7 +389,10 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
       { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_LOW_AND_ABOVE" }
     ],
     generationConfig: {
-      maxOutputTokens: 950
+      maxOutputTokens: 950,
+      thinkingConfig: {
+        thinkingBudget: 0
+      }
     }
   });
 
@@ -405,7 +406,7 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
     endpoint.pathname = "/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
 
     const isLastModel = i === modelsToTry.length - 1;
-    const timeoutMs = isLastModel ? 25000 : 20000;
+    const timeoutMs = isLastModel ? 25000 : 18000;
 
     try {
       geminiRes = await fetch(endpoint.toString(), {
@@ -420,7 +421,10 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
     } catch (err) {
       lastErrorDetail = String(err?.message ?? err);
       geminiRes = null;
-      if (!isLastModel) continue;
+      if (!isLastModel) {
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
       logQueryAsync(env, ctx, {
         maskedIp, country, city, audience: parsedAudience, prompt: cleanPrompt,
         status: "error", errorCode: "upstream_unreachable", debugDetail: lastErrorDetail,
@@ -431,11 +435,12 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
 
     if (geminiRes.ok) break;
     if ((geminiRes.status === 503 || geminiRes.status === 429) && !isLastModel) {
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, 2500));
       continue;
     }
     break;
   }
+
 
   if (!geminiRes || !geminiRes.ok) {
     const upstreamStatus = geminiRes?.status ?? 502;
