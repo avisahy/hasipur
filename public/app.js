@@ -4,14 +4,15 @@ const state = {
   mode: navigator.onLine ? "online" : "offline",
   stories: [],
   saved: [],
-  audience: "מבוגר",
   historyTab: "favorites",
   armedDeleteId: null,
   armedDeleteTimer: null,
   armedClearAll: false,
   armedClearTimer: null,
-  current: null,
-  index: 0,
+  tabs: {
+    online: { story: null, index: 0 },
+    offline: { story: null, index: 0 }
+  },
   generating: false
 };
 
@@ -19,7 +20,6 @@ const els = {
   modeTabs: document.getElementById("modeTabs"),
   onlinePanel: document.getElementById("onlinePanel"),
   offlinePanel: document.getElementById("offlinePanel"),
-  chips: document.getElementById("audienceChips"),
   list: document.getElementById("storyList"),
   instructionsForm: document.getElementById("instructionsForm"),
   instructionsInput: document.getElementById("instructionsInput"),
@@ -47,7 +47,19 @@ const els = {
   historyStatus: document.getElementById("historyStatus")
 };
 
+function getActiveSlot() {
+  return state.tabs[state.mode];
+}
+
+function getCurrentStory() {
+  return getActiveSlot().story;
+}
+
 function setMode(newMode) {
+  window.SpeechController.clearPlayback();
+  els.pause.disabled = true;
+  els.pause.textContent = "השהה";
+
   state.mode = newMode;
   if (els.modeTabs) {
     for (const btn of els.modeTabs.querySelectorAll(".chip")) {
@@ -57,14 +69,22 @@ function setMode(newMode) {
   if (els.onlinePanel) els.onlinePanel.hidden = newMode !== "online";
   if (els.offlinePanel) els.offlinePanel.hidden = newMode !== "offline";
 
-  if (newMode === "offline" && !state.current) {
-    const items = getFilteredStories();
-    if (items[0]) selectStory(items[0]);
+  if (newMode === "offline" && !state.tabs.offline.story && state.stories[0]) {
+    selectStory(state.stories[0], { targetMode: "offline" });
+    return;
   }
+
+  const active = getCurrentStory();
+  els.status.textContent = active && getActiveSlot().index > 0 ? "נשמר מיקום קודם." : "";
+  renderStoryList();
+  renderHistoryList();
+  updatePlayerView();
 }
+
 function savePosition() {
-  if (!state.current) return;
-  localStorage.setItem(POS_KEY, JSON.stringify({ id: state.current.id, index: state.index }));
+  const slot = getActiveSlot();
+  if (!slot.story) return;
+  localStorage.setItem(POS_KEY, JSON.stringify({ id: slot.story.id, index: slot.index }));
 }
 
 function loadPosition(storyId) {
@@ -86,34 +106,18 @@ function resetArmedClearAll() {
   els.clearHistoryBtn.textContent = "מחק הכל";
   els.clearHistoryBtn.classList.remove("armed");
 }
-
-function getFilteredStories() {
-  const filtered = state.stories.filter((s) => s.audience === state.audience);
-  return filtered.length ? filtered : state.stories;
-}
-
-function pickLocalFallbackStory() {
-  const pool = getFilteredStories();
-  if (!pool.length) return state.stories[0] || null;
-  if (pool.length === 1) return pool[0];
-
-  const candidates = pool.filter((s) => s.id !== state.current?.id);
-  const list = candidates.length ? candidates : pool;
-  return list[Math.floor(Math.random() * list.length)];
-}
-
 async function generateStoryFromInstructions(instructions, customTitle = "") {
   const trimmed = String(instructions || "").trim().slice(0, 300);
   const { story: generatedText, errorCode } = await window.StoryService.requestGeneratedStory(
     trimmed,
-    state.audience
+    "מבוגר"
   );
 
   if (generatedText) {
     const customStory = window.StoryService.buildCustomStory(
       generatedText,
       trimmed,
-      state.audience,
+      "מבוגר",
       customTitle
     );
     if (customStory.paragraphs.length) {
@@ -123,19 +127,19 @@ async function generateStoryFromInstructions(instructions, customTitle = "") {
         if (res) savedRecord = res;
         await refreshSaved();
       } catch {}
-      selectStory(savedRecord, { resetPosition: true });
+      selectStory(savedRecord, { resetPosition: true, targetMode: "online" });
       els.status.textContent = "הסיפור החדש מוכן.";
       return savedRecord;
     }
   }
 
-  const fallback = pickLocalFallbackStory();
-  if (fallback) {
-    selectStory(fallback, { resetPosition: true });
-    els.status.textContent = window.StoryService.getFriendlyErrorMessage(errorCode);
+  els.status.textContent = window.StoryService.getFriendlyErrorMessage(errorCode);
+  if (els.generateStatus) {
+    els.generateStatus.textContent = window.StoryService.getFriendlyErrorMessage(errorCode);
   }
-  return fallback;
+  return null;
 }
+
 function isSaved(storyId) {
   return Boolean(state.saved.find((s) => s.id === storyId));
 }
@@ -145,25 +149,25 @@ function isFavorite(storyId) {
 }
 
 function getHistoryTag(story) {
-  if (story.source === "custom") return `${story.audience} · סיפור אישי`;
-  return story.audience;
+  return story.source === "custom" ? "סיפור אישי" : "ספרייה";
 }
 
 function renderStoryList() {
-  const items = getFilteredStories();
+  const offlineStoryId = state.tabs.offline.story?.id;
   els.list.innerHTML = "";
-  for (const story of items) {
+  for (const story of state.stories) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "story-item" + (state.current?.id === story.id ? " selected" : "");
+    btn.className = "story-item" + (offlineStoryId === story.id ? " selected" : "");
     btn.textContent = story.title;
-    btn.addEventListener("click", () => selectStory(story));
+    btn.addEventListener("click", () => selectStory(story, { targetMode: "offline" }));
     els.list.appendChild(btn);
   }
 }
 
 function renderHistoryList() {
   const showFavs = state.historyTab === "favorites";
+  const offlineStoryId = state.tabs.offline.story?.id;
   const items = state.saved
     .filter((s) => Boolean(s.favorite) === showFavs)
     .sort((a, b) =>
@@ -190,7 +194,7 @@ function renderHistoryList() {
 
     const openBtn = document.createElement("button");
     openBtn.type = "button";
-    openBtn.className = "story-item" + (state.current?.id === story.id ? " selected" : "");
+    openBtn.className = "story-item" + (offlineStoryId === story.id ? " selected" : "");
 
     const title = document.createElement("span");
     title.className = "history-title";
@@ -200,7 +204,7 @@ function renderHistoryList() {
     tag.textContent = getHistoryTag(story);
 
     openBtn.append(title, tag);
-    openBtn.addEventListener("click", () => selectStory(story));
+    openBtn.addEventListener("click", () => selectStory(story, { targetMode: "offline" }));
 
     const delBtn = document.createElement("button");
     delBtn.type = "button";
@@ -239,16 +243,21 @@ async function refreshSaved() {
   updatePlayerView();
 }
 function updatePlayerView() {
-  if (!state.current) return;
-  const total = state.current.paragraphs.length;
-  const safeIdx = Math.max(0, Math.min(state.index, total - 1));
-  state.index = safeIdx;
+  const slot = getActiveSlot();
+  if (!slot.story) {
+    els.player.hidden = true;
+    return;
+  }
 
-  const saved = isSaved(state.current.id);
-  const fav = isFavorite(state.current.id);
+  const total = slot.story.paragraphs.length;
+  const safeIdx = Math.max(0, Math.min(slot.index, total - 1));
+  slot.index = safeIdx;
+
+  const saved = isSaved(slot.story.id);
+  const fav = isFavorite(slot.story.id);
 
   els.player.hidden = false;
-  els.title.textContent = state.current.title;
+  els.title.textContent = slot.story.title;
 
   els.save.classList.toggle("fav-on", saved);
   els.save.setAttribute("aria-pressed", String(saved));
@@ -259,48 +268,54 @@ function updatePlayerView() {
   els.fav.textContent = fav ? "במועדפים" : "מועדף";
 
   els.progress.textContent = `${safeIdx + 1} / ${total}`;
-  els.paragraph.textContent = state.current.paragraphs[safeIdx] || "";
+  els.paragraph.textContent = slot.story.paragraphs[safeIdx] || "";
   els.prev.disabled = safeIdx === 0;
   els.next.disabled = safeIdx >= total - 1;
   els.resume.hidden = safeIdx === 0 || window.SpeechController.isPlaying();
 }
 
-function selectStory(story, { resetPosition = false } = {}) {
+function selectStory(story, { resetPosition = false, targetMode = state.mode } = {}) {
   window.SpeechController.clearPlayback();
-  state.current = story;
-  state.index = resetPosition ? 0 : Math.min(loadPosition(story.id), story.paragraphs.length - 1);
-  if (resetPosition) savePosition();
-  els.pause.disabled = true;
-  els.pause.textContent = "השהה";
-  els.status.textContent = state.index > 0 ? "נשמר מיקום קודם." : "";
-  renderStoryList();
-  renderHistoryList();
-  updatePlayerView();
+  const slot = state.tabs[targetMode];
+  slot.story = story;
+  slot.index = resetPosition ? 0 : Math.min(loadPosition(story.id), story.paragraphs.length - 1);
+
+  if (targetMode === state.mode) {
+    if (resetPosition) savePosition();
+    els.pause.disabled = true;
+    els.pause.textContent = "השהה";
+    els.status.textContent = slot.index > 0 ? "נשמר מיקום קודם." : "";
+    renderStoryList();
+    renderHistoryList();
+    updatePlayerView();
+  }
 }
 
 function jumpBy(delta) {
-  if (!state.current) return;
-  const total = state.current.paragraphs.length;
-  const target = Math.max(0, Math.min(state.index + delta, total - 1));
-  if (target === state.index) return;
+  const slot = getActiveSlot();
+  if (!slot.story) return;
+  const total = slot.story.paragraphs.length;
+  const target = Math.max(0, Math.min(slot.index + delta, total - 1));
+  if (target === slot.index) return;
 
   const wasPlaying = window.SpeechController.isPlaying();
-  state.index = target;
+  slot.index = target;
   savePosition();
   if (wasPlaying) startPlayback(target);
   else updatePlayerView();
 }
 
 function startPlayback(startIndex) {
-  if (!state.current) return;
-  window.StoryDB.save(state.current).then(refreshSaved).catch(() => {});
+  const slot = getActiveSlot();
+  if (!slot.story) return;
+  window.StoryDB.save(slot.story).then(refreshSaved).catch(() => {});
 
   els.pause.disabled = false;
   els.pause.textContent = "השהה";
   els.status.textContent = "";
 
   window.SpeechController.speakStory({
-    story: state.current,
+    story: slot.story,
     startIndex,
     voiceSelectEl: els.voiceSelect,
     onUnsupported: () => {
@@ -308,14 +323,14 @@ function startPlayback(startIndex) {
       els.status.textContent = "הדפדפן הזה לא תומך בהקראה קולית.";
     },
     onParagraph: (idx) => {
-      state.index = idx;
+      slot.index = idx;
       updatePlayerView();
       savePosition();
     },
     onComplete: () => {
       els.pause.disabled = true;
       els.status.textContent = "הסיפור הסתיים. לילה שקט.";
-      state.index = 0;
+      slot.index = 0;
       savePosition();
       updatePlayerView();
     },
@@ -336,6 +351,7 @@ function startPlayback(startIndex) {
     }
   });
 }
+
 if (els.modeTabs) {
   els.modeTabs.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-mode]");
@@ -375,10 +391,13 @@ if (els.instructionsForm) {
       }
     }, 12000);
 
+    let failed = false;
     try {
       const result = await generateStoryFromInstructions(instructions);
       if (result?.source === "custom" && els.instructionsInput) {
         els.instructionsInput.value = "";
+      } else {
+        failed = true;
       }
     } finally {
       clearTimeout(slowNoticeTimer);
@@ -388,26 +407,12 @@ if (els.instructionsForm) {
         els.generateBtn.disabled = false;
         els.generateBtn.textContent = "צור סיפור";
       }
-      if (els.generateStatus) {
+      if (!failed && els.generateStatus) {
         els.generateStatus.textContent = "";
       }
     }
   });
 }
-
-els.chips.addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-audience]");
-  if (!btn) return;
-  state.audience = btn.dataset.audience;
-  for (const el of els.chips.querySelectorAll(".chip")) {
-    el.classList.toggle("active", el === btn);
-  }
-  const items = getFilteredStories();
-  renderStoryList();
-  if (state.mode === "offline" && items[0]) {
-    selectStory(items[0]);
-  }
-});
 
 els.historyTabs.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-history-tab]");
@@ -437,25 +442,27 @@ els.clearHistoryBtn.addEventListener("click", async () => {
 });
 
 els.save.addEventListener("click", async () => {
-  if (!state.current) return;
-  if (isSaved(state.current.id)) {
-    await window.StoryDB.remove(state.current.id);
+  const current = getCurrentStory();
+  if (!current) return;
+  if (isSaved(current.id)) {
+    await window.StoryDB.remove(current.id);
   } else {
-    await window.StoryDB.save(state.current, { favorite: false, touchSavedAt: true });
+    await window.StoryDB.save(current, { favorite: false, touchSavedAt: true });
   }
   await refreshSaved();
 });
 
 els.fav.addEventListener("click", async () => {
-  if (!state.current) return;
-  await window.StoryDB.save(state.current, { favorite: !isFavorite(state.current.id) });
+  const current = getCurrentStory();
+  if (!current) return;
+  await window.StoryDB.save(current, { favorite: !isFavorite(current.id) });
   await refreshSaved();
 });
 
 els.prev.addEventListener("click", () => jumpBy(-1));
 els.next.addEventListener("click", () => jumpBy(1));
 els.play.addEventListener("click", () => startPlayback(0));
-els.resume.addEventListener("click", () => startPlayback(state.index));
+els.resume.addEventListener("click", () => startPlayback(getActiveSlot().index));
 
 els.pause.addEventListener("click", () => {
   const isPaused = window.SpeechController.togglePause();
