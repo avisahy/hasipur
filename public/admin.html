@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>ניהול מערכת · הסיפור שלי</title>
   <link rel="icon" href="./icons/icon-192.png" type="image/png" />
   <link rel="stylesheet" href="./styles.css" />
@@ -14,7 +15,7 @@
     .stat-card small { color: var(--muted); display: block; font-size: 0.82rem; }
     .stat-card strong { font-size: 1.35rem; color: var(--accent); }
     .bar-chart { display: grid; gap: 8px; margin-top: 10px; }
-    .bar-row { display: grid; grid-template-columns: 95px 1fr 48px; align-items: center; gap: 10px; font-size: 0.88rem; }
+    .bar-row { display: grid; grid-template-columns: 140px 1fr 48px; align-items: center; gap: 10px; font-size: 0.88rem; }
     .bar-track { background: #181f2e; border-radius: 8px; height: 14px; overflow: hidden; }
     .bar-fill { background: var(--accent); height: 100%; border-radius: 8px; transition: width 0.3s; }
     .bar-fill.err { background: var(--danger); }
@@ -66,11 +67,12 @@
         <button type="button" class="chip" data-tab="library">סיפורי ספרייה</button>
         <button type="button" class="chip" data-tab="settings">הגדרות ואבטחה</button>
       </div>
+
       <section id="tab-stats">
         <div class="stats-grid" id="kpiGrid"></div>
 
         <div class="panel">
-          <h2 class="section-title">התפלגות בקשות ומודלים</h2>
+          <h2 class="section-title">התפלגות מודלים</h2>
           <div class="bar-chart" id="chartsContainer"></div>
         </div>
 
@@ -89,7 +91,6 @@
                 <tr>
                   <th>זמן</th>
                   <th>מיקום / IP</th>
-                  <th>קהל</th>
                   <th>שאילתה</th>
                   <th>סטטוס / מודל</th>
                   <th>זמן תגובה</th>
@@ -106,14 +107,7 @@
           <h2 class="section-title" style="margin-bottom:10px;">הוספה / עריכת סיפור קבוע בספרייה</h2>
           <form id="storyForm" class="field-grid">
             <input type="hidden" id="editStoryId" />
-            <div style="display:grid;grid-template-columns:140px 1fr;gap:8px;">
-              <select id="storyAudience">
-                <option value="מבוגר">מבוגר</option>
-                <option value="נוער">נוער</option>
-                <option value="ילד">ילד</option>
-              </select>
-              <input type="text" id="storyTitleInput" placeholder="כותרת הסיפור" required />
-            </div>
+            <input type="text" id="storyTitleInput" placeholder="כותרת הסיפור" maxlength="80" required />
             <textarea id="storyPromptAi" rows="2" placeholder="אופציונלי: כתוב רעיון ולחץ 'צור טיוטה עם AI' כדי למלא אוטומטית..."></textarea>
             <div class="row-actions" style="margin-top:0;">
               <button type="button" class="btn small" id="aiFillBtn">צור טיוטה עם AI</button>
@@ -133,6 +127,8 @@
             <h2 class="section-title">סיפורים שמורים בספרייה (D1)</h2>
             <div class="row-actions" style="margin:0;">
               <button type="button" class="btn small" id="importJsonBtn">ייבא סיפורי ברירת מחדל (JSON)</button>
+              <button type="button" class="btn small" id="uploadJsonBtn">החלף מקובץ JSON</button>
+              <input type="file" id="uploadJsonInput" accept=".json" hidden />
               <button type="button" class="btn small" id="downloadStoriesJsonBtn">הורד stories.json מעודכן</button>
             </div>
           </div>
@@ -140,6 +136,7 @@
           <div class="story-list" id="adminStoriesList" style="max-height:none;"></div>
         </div>
       </section>
+
       <section id="tab-settings" hidden>
         <div class="panel">
           <h2 class="section-title" style="margin-bottom:10px;">הגדרות מערכת ומודלים (נטענות מהמערכת וניתנות לעריכה)</h2>
@@ -147,6 +144,10 @@
             <label class="toggle-line">
               <input type="checkbox" id="setAiEnabled" checked />
               <span>הפעל יצירת סיפורים ב-AI (כיבוי מעביר למצב תחזוקה שקט)</span>
+            </label>
+            <label>
+              <small style="color:var(--muted);">מכסה יומית גלובלית (מספר סיפורים ליום)</small>
+              <input type="number" id="setDailyLimit" min="1" max="5000" required />
             </label>
             <label>
               <small style="color:var(--muted);">מודל ראשי (Primary Model)</small>
@@ -188,11 +189,3 @@
           <p class="sub" style="margin:0 0 12px;">מוריד קובץ JSON אחד הכולל את כל סיפורי הספרייה, ההגדרות וכל היסטוריית הלוגים לצורך גיבוי או מעבר לדאטה-בייס אחר.</p>
           <button type="button" class="btn primary" id="exportFullDbBtn">ייצוא כל המידע (Full Backup)</button>
           <p class="status" id="exportFullStatus"></p>
-        </div>
-      </section>
-    </div>
-  </main>
-
-  <script src="./admin.js"></script>
-</body>
-</html>
