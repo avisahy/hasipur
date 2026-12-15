@@ -518,16 +518,45 @@ els.clearHistoryBtn.addEventListener("click", async () => {
   await refreshSaved();
 });
 
+function resetArmedUnsave() {
+  clearTimeout(state.armedUnsaveTimer);
+  state.armedUnsaveId = null;
+  els.save.classList.remove("danger", "armed");
+}
+
 els.save.addEventListener("click", async () => {
   const current = getCurrentStory();
   if (!current) return;
+
   if (isSaved(current.id)) {
+    if (current.source === "custom" && state.armedUnsaveId !== current.id) {
+      resetArmedUnsave();
+      state.armedUnsaveId = current.id;
+      els.save.classList.add("danger", "armed");
+      els.save.textContent = "מחק לצמיתות?";
+      els.status.textContent = "שים לב: הסרת השמירה תמחק את הסיפור האישי לצמיתות ללא אפשרות שחזור. לחץ שוב לאישור.";
+      state.armedUnsaveTimer = setTimeout(() => {
+        resetArmedUnsave();
+        els.status.textContent = "";
+        updatePlayerView();
+      }, 4000);
+      return;
+    }
+
+    resetArmedUnsave();
+    els.status.textContent = current.source === "custom"
+      ? "הסיפור האישי נמחק לצמיתות."
+      : "הוסר מהשמורים וחזר לספרייה.";
     await window.StoryDB.remove(current.id);
   } else {
+    resetArmedUnsave();
     await window.StoryDB.save(current, { favorite: false, touchSavedAt: true });
+    els.status.textContent = "הסיפור נשמר במכשיר.";
   }
+
   await refreshSaved();
 });
+
 
 els.fav.addEventListener("click", async () => {
   const current = getCurrentStory();
