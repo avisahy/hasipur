@@ -50,16 +50,11 @@
     `;
 
     const modelCounts = {};
-    const audienceCounts = { "מבוגר": 0, "נוער": 0, "ילד": 0 };
     for (const l of logs) {
       if (l.model) modelCounts[l.model] = (modelCounts[l.model] || 0) + 1;
-      if (l.audience && audienceCounts[l.audience] !== undefined) audienceCounts[l.audience]++;
     }
 
-    const rows = [
-      ...Object.entries(audienceCounts).map(([label, val]) => ({ label: `קהל: ${label}`, val, err: false })),
-      ...Object.entries(modelCounts).map(([label, val]) => ({ label, val, err: false }))
-    ];
+    const rows = Object.entries(modelCounts).map(([label, val]) => ({ label, val, err: false }));
     const maxVal = Math.max(1, ...rows.map((r) => r.val));
 
     $("chartsContainer").innerHTML = rows.length
@@ -76,7 +71,7 @@
   function renderLogs(logs) {
     const tbody = $("logsTableBody");
     if (!logs.length) {
-      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">אין עדיין רשומות ביומן.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">אין עדיין רשומות ביומן.</td></tr>`;
       return;
     }
 
@@ -95,7 +90,6 @@
         <tr>
           <td style="white-space:nowrap;">${escapeHtml(dateStr)}</td>
           <td><div>${escapeHtml(loc)}</div><div class="mono">${escapeHtml(l.masked_ip)}</div></td>
-          <td>${escapeHtml(l.audience || "-")}</td>
           <td style="max-width:260px;">${escapeHtml(l.prompt || "-")}${debugLine}</td>
           <td>${statusBadge}<div class="mono">${escapeHtml(l.model || "")}</div></td>
           <td>${sec}</td>
@@ -115,7 +109,7 @@
       <div class="history-row">
         <div class="story-item" style="cursor:default;">
           <span class="history-title">${escapeHtml(s.title)}</span>
-          <small>${escapeHtml(s.audience)} · ${s.paragraphs.length} פסקאות</small>
+          <small>${s.paragraphs.length} פסקאות</small>
         </div>
         <button type="button" class="btn small" data-edit="${escapeHtml(s.id)}">ערוך</button>
         <button type="button" class="btn small danger" data-del="${escapeHtml(s.id)}">מחק</button>
@@ -127,7 +121,6 @@
         const story = stories.find((item) => item.id === btn.dataset.edit);
         if (!story) return;
         $("editStoryId").value = story.id;
-        $("storyAudience").value = story.audience;
         $("storyTitleInput").value = story.title;
         $("storyBodyInput").value = story.paragraphs.join("\n\n");
         $("cancelEditBtn").hidden = false;
@@ -146,6 +139,7 @@
       });
     });
   }
+
   function fillSettings(settings) {
     $("setAiEnabled").checked = settings.ai_enabled !== "false";
     if ($("setDailyLimit")) $("setDailyLimit").value = settings.daily_limit || "150";
@@ -163,7 +157,6 @@
     renderStories(data.stories || []);
     fillSettings(data.settings || {});
   }
-
   $("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("loginStatus").textContent = "מתחבר...";
@@ -214,13 +207,12 @@
   $("aiFillBtn").addEventListener("click", async () => {
     const prompt = $("storyPromptAi").value.trim();
     if (!prompt) return $("storyPromptAi").focus();
-    const audience = $("storyAudience").value;
     $("aiFillBtn").disabled = true;
     $("aiFillStatus").textContent = "מייצר טיוטה...";
     try {
       const res = await api("/api/admin/generate", {
         method: "POST",
-        body: JSON.stringify({ instructions: `קהל יעד: ${audience}.\n${prompt}`, audience })
+        body: JSON.stringify({ instructions: prompt })
       });
       const parts = String(res.story || "").split(/\n\s*\n+/).map((p) => p.trim()).filter(Boolean);
       if (parts.length > 1 && parts[0].length <= 65) {
@@ -252,7 +244,7 @@
         method: "POST",
         body: JSON.stringify({
           id: $("editStoryId").value || undefined,
-          audience: $("storyAudience").value,
+          audience: "מבוגר",
           title: $("storyTitleInput").value,
           text: $("storyBodyInput").value
         })
@@ -323,7 +315,7 @@
     const list = (state.data?.stories || []).map((s) => ({
       id: s.id,
       source: "library",
-      audience: s.audience,
+      audience: s.audience || "מבוגר",
       title: s.title,
       paragraphs: s.paragraphs,
       createdAt: s.created_at
