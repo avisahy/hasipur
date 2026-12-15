@@ -430,7 +430,10 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
     }
 
     if (geminiRes.ok) break;
-    if ((geminiRes.status === 503 || geminiRes.status === 429) && !isLastModel) continue;
+    if ((geminiRes.status === 503 || geminiRes.status === 429) && !isLastModel) {
+      await new Promise((r) => setTimeout(r, 2000));
+      continue;
+    }
     break;
   }
 
