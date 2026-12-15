@@ -36,6 +36,7 @@ const els = {
   title: document.getElementById("storyTitle"),
   save: document.getElementById("saveBtn"),
   fav: document.getElementById("favBtn"),
+  unsaveWarning: document.getElementById("unsaveWarning"),
   progress: document.getElementById("progressText"),
   paragraph: document.getElementById("currentParagraph"),
   prev: document.getElementById("prevBtn"),
@@ -522,6 +523,10 @@ function resetArmedUnsave() {
   clearTimeout(state.armedUnsaveTimer);
   state.armedUnsaveId = null;
   els.save.classList.remove("danger", "armed");
+  if (els.unsaveWarning) {
+    els.unsaveWarning.hidden = true;
+    els.unsaveWarning.textContent = "";
+  }
 }
 
 els.save.addEventListener("click", async () => {
@@ -534,12 +539,14 @@ els.save.addEventListener("click", async () => {
       state.armedUnsaveId = current.id;
       els.save.classList.add("danger", "armed");
       els.save.textContent = "מחק לצמיתות?";
-      els.status.textContent = "שים לב: הסרת השמירה תמחק את הסיפור האישי לצמיתות ללא אפשרות שחזור. לחץ שוב לאישור.";
+      if (els.unsaveWarning) {
+        els.unsaveWarning.textContent = "⚠️ שים לב: הסרת השמירה תמחק את הסיפור האישי לצמיתות ללא אפשרות שחזור. לחץ שוב על 'מחק לצמיתות?' לאישור.";
+        els.unsaveWarning.hidden = false;
+      }
       state.armedUnsaveTimer = setTimeout(() => {
         resetArmedUnsave();
-        els.status.textContent = "";
         updatePlayerView();
-      }, 4000);
+      }, 5000);
       return;
     }
 
@@ -556,6 +563,7 @@ els.save.addEventListener("click", async () => {
 
   await refreshSaved();
 });
+
 
 
 els.fav.addEventListener("click", async () => {
