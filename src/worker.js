@@ -365,7 +365,7 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
   }
 
   const primaryModel = settings.primary_model || "gemini-3.5-flash-lite";
-  const fallbackModel = settings.fallback_model || "gemini-3.8-flash";
+  const fallbackModel = settings.fallback_model || "gemini-4-hydrogen";
   // מנסה את המודל הראשי פעמיים (עם הפסקה של 2 שניות) ואז עובר לגיבוי
   const modelsToTry = [primaryModel, primaryModel, fallbackModel].filter(Boolean);
 
