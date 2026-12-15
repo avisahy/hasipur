@@ -51,7 +51,8 @@ const els = {
   status: document.getElementById("statusText"),
   historyTabs: document.getElementById("historyTabs"),
   clearHistoryBtn: document.getElementById("clearHistoryBtn"),
-  historyList: document.getElementById("historyList"),
+  clearAllWarning: document.getElementById("clearAllWarning"),
+  historyList: document.getElementById("historyList"), 
   historyStatus: document.getElementById("historyStatus")
 };
 
@@ -165,7 +166,12 @@ function resetArmedClearAll() {
   state.armedClearAll = false;
   els.clearHistoryBtn.textContent = "מחק הכל";
   els.clearHistoryBtn.classList.remove("armed");
+  if (els.clearAllWarning) {
+    els.clearAllWarning.hidden = true;
+    els.clearAllWarning.textContent = "";
+  }
 }
+
 async function generateStoryFromInstructions(instructions, customTitle = "") {
   const trimmed = String(instructions || "").trim().slice(0, 300);
   const { story: generatedText, errorCode } = await window.StoryService.requestGeneratedStory(
@@ -507,9 +513,13 @@ els.historyTabs.addEventListener("click", (e) => {
 els.clearHistoryBtn.addEventListener("click", async () => {
   if (!state.armedClearAll) {
     state.armedClearAll = true;
-    els.clearHistoryBtn.textContent = "בטוח?";
+    els.clearHistoryBtn.textContent = "מחק לצמיתות?";
     els.clearHistoryBtn.classList.add("armed");
-    state.armedClearTimer = setTimeout(resetArmedClearAll, 3000);
+    if (els.clearAllWarning) {
+      els.clearAllWarning.textContent = "⚠️ שים לב: פעולה זו תמחק את כל הרשימה. סיפורים אישיים שנוצרו ב-AI יימחקו לצמיתות ללא אפשרות שחזור (סיפורי ספרייה יחזרו לספרייה). לחץ שוב לאישור.";
+      els.clearAllWarning.hidden = false;
+    }
+    state.armedClearTimer = setTimeout(resetArmedClearAll, 5000);
     return;
   }
 
@@ -518,6 +528,7 @@ els.clearHistoryBtn.addEventListener("click", async () => {
   await window.StoryDB.clearNonFavorites();
   await refreshSaved();
 });
+
 
 function resetArmedUnsave() {
   clearTimeout(state.armedUnsaveTimer);
