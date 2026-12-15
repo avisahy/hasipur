@@ -8,7 +8,7 @@
   <link rel="icon" href="./icons/icon-192.png" type="image/png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./styles.css" />
-    <script>
+  <script>
     const tsScript = document.createElement("script");
     tsScript.src = "https://" + ["challenges", "cloudflare", "com"].join(".") + "/turnstile/v0/api.js";
     tsScript.async = true;
@@ -23,20 +23,22 @@
       <p class="sub">סיפור אחד שקט ללילה · 5 דקות</p>
     </header>
 
-    <section class="panel" aria-label="בחירת קהל">
-      <div class="chips" id="audienceChips">
-        <button type="button" class="chip active" data-audience="מבוגר">מבוגר</button>
-        <button type="button" class="chip" data-audience="נוער">נוער</button>
-        <button type="button" class="chip" data-audience="ילד">ילד</button>
-      </div>
-      <div class="story-list" id="storyList"></div>
-    </section>
+    <nav class="chips" id="modeTabs" aria-label="בחירת מצב">
+      <button type="button" class="chip active" data-mode="online">יצירת סיפור (אונליין)</button>
+      <button type="button" class="chip" data-mode="offline">ספרייה ושמורים (אופליין)</button>
+    </nav>
 
-    <section class="panel" aria-label="סיפור חדש">
-           <form id="instructionsForm">
-        <label class="rate-row" for="instructionsInput">
-          <span>רעיון לסיפור חדש</span>
-          <textarea id="instructionsInput" rows="3" maxlength="1500" placeholder="למשל: רכבת לילה שקטה בגשם, בלי מתח"></textarea>
+    <div class="chips" id="audienceChips" aria-label="בחירת קהל">
+      <button type="button" class="chip active" data-audience="מבוגר">מבוגר</button>
+      <button type="button" class="chip" data-audience="נוער">נוער</button>
+      <button type="button" class="chip" data-audience="ילד">ילד</button>
+    </div>
+
+    <section class="panel" id="onlinePanel" aria-label="סיפור חדש">
+      <form id="instructionsForm">
+        <label class="rate-row" for="instructionsInput" style="margin-top:0;">
+          <span>רעיון לסיפור חדש (עד 300 תווים)</span>
+          <textarea id="instructionsInput" rows="3" maxlength="300" placeholder="למשל: רכבת לילה שקטה בגשם, בלי מתח"></textarea>
         </label>
         <div class="cf-turnstile" data-sitekey="0x4AAAAAAGvPIL-2iYPvrFGN" data-theme="dark" data-appearance="interaction-only" style="margin-top:10px;"></div>
         <div class="security-badge">Cloudflare מוגן אוטומטית מפני בוטים</div>
@@ -46,6 +48,30 @@
         <p class="status" id="generateStatus" aria-live="polite"></p>
       </form>
     </section>
+
+    <div id="offlinePanel" hidden>
+      <section class="panel" aria-label="סיפורי הספרייה">
+        <div class="history-head">
+          <h2 class="section-title">סיפורי הספרייה</h2>
+        </div>
+        <div class="story-list" id="storyList"></div>
+      </section>
+
+      <section class="panel" aria-label="שמורים במכשיר">
+        <div class="history-head">
+          <h2 class="section-title">שמורים במכשיר</h2>
+          <button type="button" class="btn small danger" id="clearHistoryBtn" hidden>מחק הכל</button>
+        </div>
+
+        <div class="chips" id="historyTabs">
+          <button type="button" class="chip active" data-history-tab="favorites">מועדפים</button>
+          <button type="button" class="chip" data-history-tab="other">לא מועדפים</button>
+        </div>
+
+        <div class="story-list" id="historyList"></div>
+        <p class="status" id="historyStatus"></p>
+      </section>
+    </div>
 
     <section class="panel player" id="player" hidden>
       <div class="player-head">
@@ -84,21 +110,6 @@
       <p class="status" id="statusText"></p>
     </section>
 
-    <section class="panel" aria-label="שמורים במכשיר">
-      <div class="history-head">
-        <h2 class="section-title">שמורים במכשיר</h2>
-        <button type="button" class="btn small danger" id="clearHistoryBtn" hidden>מחק הכל</button>
-      </div>
-
-      <div class="chips" id="historyTabs">
-        <button type="button" class="chip active" data-history-tab="favorites">מועדפים</button>
-        <button type="button" class="chip" data-history-tab="other">לא מועדפים</button>
-      </div>
-
-      <div class="story-list" id="historyList"></div>
-      <p class="status" id="historyStatus"></p>
-    </section>
-
     <p class="privacy">לצורך אבטחת המערכת ושיפורה הסיפורים האישים נשמרים במכשיר שלך. בקשות ליצירת סיפור מתועדות באופן אנונימי</p>
   </main>
 
@@ -106,7 +117,7 @@
   <script src="./story-api.js"></script>
   <script src="./speech.js"></script>
   <script src="./app.js"></script>
-    <script>
+  <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("./sw.js").catch(() => {});
