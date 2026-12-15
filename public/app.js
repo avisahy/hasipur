@@ -12,7 +12,8 @@ const state = {
   tabs: {
     online: { story: null, index: 0 },
     library: { story: null, index: 0 },
-    saved: { story: null, index: 0 }
+    saved_favorites: { story: null, index: 0 },
+    saved_other: { story: null, index: 0 }
   },
   generating: false
 };
@@ -50,8 +51,15 @@ const els = {
   historyStatus: document.getElementById("historyStatus")
 };
 
+function getActiveSlotKey() {
+  if (state.mode === "saved") {
+    return state.historyTab === "favorites" ? "saved_favorites" : "saved_other";
+  }
+  return state.mode;
+}
+
 function getActiveSlot() {
-  return state.tabs[state.mode];
+  return state.tabs[getActiveSlotKey()];
 }
 
 function getCurrentStory() {
@@ -61,6 +69,38 @@ function getCurrentStory() {
 function getUnsavedLibraryStories() {
   const savedIds = new Set(state.saved.map((s) => s.id));
   return state.stories.filter((s) => !savedIds.has(s.id));
+}
+
+function getSavedBySubtab(subtab) {
+  const showFavs = subtab === "favorites";
+  return state.saved
+    .filter((s) => Boolean(s.favorite) === showFavs)
+    .sort((a, b) =>
+      showFavs
+        ? (b.favoritedAt || b.savedAt || 0) - (a.favoritedAt || a.savedAt || 0)
+        : (b.savedAt || 0) - (a.savedAt || 0)
+    );
+}
+
+function syncSavedSlots() {
+  const favItems = getSavedBySubtab("favorites");
+  const otherItems = getSavedBySubtab("other");
+
+  if (!favItems.length) {
+    state.tabs.saved_favorites.story = null;
+    state.tabs.saved_favorites.index = 0;
+  } else if (!state.tabs.saved_favorites.story || !favItems.some((s) => s.id === state.tabs.saved_favorites.story.id)) {
+    state.tabs.saved_favorites.story = favItems[0];
+    state.tabs.saved_favorites.index = Math.min(loadPosition(favItems[0].id), favItems[0].paragraphs.length - 1);
+  }
+
+  if (!otherItems.length) {
+    state.tabs.saved_other.story = null;
+    state.tabs.saved_other.index = 0;
+  } else if (!state.tabs.saved_other.story || !otherItems.some((s) => s.id === state.tabs.saved_other.story.id)) {
+    state.tabs.saved_other.story = otherItems[0];
+    state.tabs.saved_other.index = Math.min(loadPosition(otherItems[0].id), otherItems[0].paragraphs.length - 1);
+  }
 }
 
 function setMode(newMode) {
@@ -81,14 +121,13 @@ function setMode(newMode) {
   if (newMode === "library") {
     const unsaved = getUnsavedLibraryStories();
     if (!state.tabs.library.story && unsaved[0]) {
-      selectStory(unsaved[0], { targetMode: "library" });
+      selectStory(unsaved[0], { targetSlot: "library" });
       return;
     }
   }
 
-  if (newMode === "saved" && !state.tabs.saved.story && state.saved[0]) {
-    selectStory(state.saved[0], { targetMode: "saved" });
-    return;
+  if (newMode === "saved") {
+    syncSavedSlots();
   }
 
   const active = getCurrentStory();
@@ -144,7 +183,7 @@ async function generateStoryFromInstructions(instructions, customTitle = "") {
         if (res) savedRecord = res;
         await refreshSaved();
       } catch {}
-      selectStory(savedRecord, { resetPosition: true, targetMode: "online" });
+      selectStory(savedRecord, { resetPosition: true, targetSlot: "online" });
       els.status.textContent = "הסיפור החדש מוכן.";
       return savedRecord;
     }
@@ -188,21 +227,16 @@ function renderStoryList() {
     btn.type = "button";
     btn.className = "story-item" + (libraryStoryId === story.id ? " selected" : "");
     btn.textContent = story.title;
-    btn.addEventListener("click", () => selectStory(story, { targetMode: "library" }));
+    btn.addEventListener("click", () => selectStory(story, { targetSlot: "library" }));
     els.list.appendChild(btn);
   }
 }
 
 function renderHistoryList() {
   const showFavs = state.historyTab === "favorites";
-  const savedStoryId = state.tabs.saved.story?.id;
-  const items = state.saved
-    .filter((s) => Boolean(s.favorite) === showFavs)
-    .sort((a, b) =>
-      showFavs
-        ? (b.favoritedAt || b.savedAt || 0) - (a.favoritedAt || a.savedAt || 0)
-        : (b.savedAt || 0) - (a.savedAt || 0)
-    );
+  const slotKey = showFavs ? "saved_favorites" : "saved_other";
+  const activeSavedId = state.tabs[slotKey].story?.id;
+  const items = getSavedBySubtab(state.historyTab);
 
   els.clearHistoryBtn.hidden = showFavs || items.length === 0;
   if (els.clearHistoryBtn.hidden) resetArmedClearAll();
@@ -222,7 +256,7 @@ function renderHistoryList() {
 
     const openBtn = document.createElement("button");
     openBtn.type = "button";
-    openBtn.className = "story-item" + (savedStoryId === story.id ? " selected" : "");
+    openBtn.className = "story-item" + (activeSavedId === story.id ? " selected" : "");
 
     const title = document.createElement("span");
     title.className = "history-title";
@@ -232,7 +266,7 @@ function renderHistoryList() {
     tag.textContent = getHistoryTag(story);
 
     openBtn.append(title, tag);
-    openBtn.addEventListener("click", () => selectStory(story, { targetMode: "saved" }));
+    openBtn.addEventListener("click", () => selectStory(story, { targetSlot: slotKey }));
 
     const delBtn = document.createElement("button");
     delBtn.type = "button";
@@ -253,10 +287,6 @@ function renderHistoryList() {
 
       resetArmedDelete();
       await window.StoryDB.remove(story.id);
-      if (state.tabs.saved.story?.id === story.id) {
-        state.tabs.saved.story = null;
-        state.tabs.saved.index = 0;
-      }
       await refreshSaved();
     });
 
@@ -271,6 +301,7 @@ async function refreshSaved() {
   } catch {
     state.saved = [];
   }
+  syncSavedSlots();
   renderStoryList();
   renderHistoryList();
   updatePlayerView();
@@ -307,13 +338,13 @@ function updatePlayerView() {
   els.resume.hidden = safeIdx === 0 || window.SpeechController.isPlaying();
 }
 
-function selectStory(story, { resetPosition = false, targetMode = state.mode } = {}) {
+function selectStory(story, { resetPosition = false, targetSlot = getActiveSlotKey() } = {}) {
   window.SpeechController.clearPlayback();
-  const slot = state.tabs[targetMode];
+  const slot = state.tabs[targetSlot];
   slot.story = story;
   slot.index = resetPosition ? 0 : Math.min(loadPosition(story.id), story.paragraphs.length - 1);
 
-  if (targetMode === state.mode) {
+  if (targetSlot === getActiveSlotKey()) {
     if (resetPosition) savePosition();
     els.pause.disabled = true;
     els.pause.textContent = "השהה";
@@ -452,13 +483,21 @@ if (els.instructionsForm) {
 els.historyTabs.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-history-tab]");
   if (!btn) return;
+  window.SpeechController.clearPlayback();
+  els.pause.disabled = true;
+  els.pause.textContent = "השהה";
+
   state.historyTab = btn.dataset.historyTab;
   resetArmedDelete();
   resetArmedClearAll();
   for (const el of els.historyTabs.querySelectorAll(".chip")) {
     el.classList.toggle("active", el === btn);
   }
+  syncSavedSlots();
+  const active = getCurrentStory();
+  els.status.textContent = active && getActiveSlot().index > 0 ? "נשמר מיקום קודם." : "";
   renderHistoryList();
+  updatePlayerView();
 });
 
 els.clearHistoryBtn.addEventListener("click", async () => {
@@ -473,10 +512,6 @@ els.clearHistoryBtn.addEventListener("click", async () => {
   resetArmedClearAll();
   resetArmedDelete();
   await window.StoryDB.clearNonFavorites();
-  if (state.tabs.saved.story && !isFavorite(state.tabs.saved.story.id)) {
-    state.tabs.saved.story = null;
-    state.tabs.saved.index = 0;
-  }
   await refreshSaved();
 });
 
