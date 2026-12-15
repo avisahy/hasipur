@@ -1,6 +1,7 @@
 const POS_KEY = "hasipur_last_position_v1";
 
 const state = {
+  mode: navigator.onLine ? "online" : "offline",
   stories: [],
   saved: [],
   audience: "מבוגר",
@@ -15,6 +16,9 @@ const state = {
 };
 
 const els = {
+  modeTabs: document.getElementById("modeTabs"),
+  onlinePanel: document.getElementById("onlinePanel"),
+  offlinePanel: document.getElementById("offlinePanel"),
   chips: document.getElementById("audienceChips"),
   list: document.getElementById("storyList"),
   instructionsForm: document.getElementById("instructionsForm"),
@@ -43,6 +47,21 @@ const els = {
   historyStatus: document.getElementById("historyStatus")
 };
 
+function setMode(newMode) {
+  state.mode = newMode;
+  if (els.modeTabs) {
+    for (const btn of els.modeTabs.querySelectorAll(".chip")) {
+      btn.classList.toggle("active", btn.dataset.mode === newMode);
+    }
+  }
+  if (els.onlinePanel) els.onlinePanel.hidden = newMode !== "online";
+  if (els.offlinePanel) els.offlinePanel.hidden = newMode !== "offline";
+
+  if (newMode === "offline" && !state.current) {
+    const items = getFilteredStories();
+    if (items[0]) selectStory(items[0]);
+  }
+}
 function savePosition() {
   if (!state.current) return;
   localStorage.setItem(POS_KEY, JSON.stringify({ id: state.current.id, index: state.index }));
@@ -84,15 +103,16 @@ function pickLocalFallbackStory() {
 }
 
 async function generateStoryFromInstructions(instructions, customTitle = "") {
+  const trimmed = String(instructions || "").trim().slice(0, 300);
   const { story: generatedText, errorCode } = await window.StoryService.requestGeneratedStory(
-    instructions,
+    trimmed,
     state.audience
   );
 
   if (generatedText) {
     const customStory = window.StoryService.buildCustomStory(
       generatedText,
-      instructions,
+      trimmed,
       state.audience,
       customTitle
     );
@@ -218,7 +238,6 @@ async function refreshSaved() {
   renderHistoryList();
   updatePlayerView();
 }
-
 function updatePlayerView() {
   if (!state.current) return;
   const total = state.current.paragraphs.length;
@@ -258,6 +277,7 @@ function selectStory(story, { resetPosition = false } = {}) {
   renderHistoryList();
   updatePlayerView();
 }
+
 function jumpBy(delta) {
   if (!state.current) return;
   const total = state.current.paragraphs.length;
@@ -303,16 +323,37 @@ function startPlayback(startIndex) {
       els.pause.disabled = true;
       els.status.textContent = "ההקראה נעצרה. לחץ המשך מכאן.";
       updatePlayerView();
+    },
+    onRemotePauseChange: (isPaused) => {
+      els.pause.textContent = isPaused ? "המשך" : "השהה";
+      els.status.textContent = isPaused ? "מושהה." : "";
+    },
+    onRemoteStop: () => {
+      els.pause.disabled = true;
+      els.pause.textContent = "השהה";
+      els.status.textContent = "נעצר.";
+      updatePlayerView();
     }
   });
 }
+if (els.modeTabs) {
+  els.modeTabs.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-mode]");
+    if (!btn) return;
+    setMode(btn.dataset.mode);
+  });
+}
+
+window.addEventListener("offline", () => {
+  setMode("offline");
+});
 
 if (els.instructionsForm) {
   els.instructionsForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (state.generating) return;
 
-    const instructions = (els.instructionsInput?.value || "").trim();
+    const instructions = (els.instructionsInput?.value || "").trim().slice(0, 300);
     if (!instructions) {
       els.instructionsInput?.focus();
       return;
@@ -363,7 +404,9 @@ els.chips.addEventListener("click", (e) => {
   }
   const items = getFilteredStories();
   renderStoryList();
-  if (items[0]) selectStory(items[0]);
+  if (state.mode === "offline" && items[0]) {
+    selectStory(items[0]);
+  }
 });
 
 els.historyTabs.addEventListener("click", (e) => {
@@ -475,9 +518,8 @@ async function init() {
 
   state.stories = [...activeStories].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   await refreshSaved();
-  const items = getFilteredStories();
   renderStoryList();
-  if (items[0]) selectStory(items[0]);
+  setMode(navigator.onLine ? "online" : "offline");
 }
 
 init();
