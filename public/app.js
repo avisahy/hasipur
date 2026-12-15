@@ -1,7 +1,7 @@
 const POS_KEY = "hasipur_last_position_v1";
 
 const state = {
-  mode: navigator.onLine ? "online" : "offline",
+  mode: navigator.onLine ? "online" : "library",
   stories: [],
   saved: [],
   historyTab: "favorites",
@@ -11,7 +11,8 @@ const state = {
   armedClearTimer: null,
   tabs: {
     online: { story: null, index: 0 },
-    offline: { story: null, index: 0 }
+    library: { story: null, index: 0 },
+    saved: { story: null, index: 0 }
   },
   generating: false
 };
@@ -19,7 +20,8 @@ const state = {
 const els = {
   modeTabs: document.getElementById("modeTabs"),
   onlinePanel: document.getElementById("onlinePanel"),
-  offlinePanel: document.getElementById("offlinePanel"),
+  libraryPanel: document.getElementById("libraryPanel"),
+  savedPanel: document.getElementById("savedPanel"),
   list: document.getElementById("storyList"),
   instructionsForm: document.getElementById("instructionsForm"),
   instructionsInput: document.getElementById("instructionsInput"),
@@ -67,10 +69,16 @@ function setMode(newMode) {
     }
   }
   if (els.onlinePanel) els.onlinePanel.hidden = newMode !== "online";
-  if (els.offlinePanel) els.offlinePanel.hidden = newMode !== "offline";
+  if (els.libraryPanel) els.libraryPanel.hidden = newMode !== "library";
+  if (els.savedPanel) els.savedPanel.hidden = newMode !== "saved";
 
-  if (newMode === "offline" && !state.tabs.offline.story && state.stories[0]) {
-    selectStory(state.stories[0], { targetMode: "offline" });
+  if (newMode === "library" && !state.tabs.library.story && state.stories[0]) {
+    selectStory(state.stories[0], { targetMode: "library" });
+    return;
+  }
+
+  if (newMode === "saved" && !state.tabs.saved.story && state.saved[0]) {
+    selectStory(state.saved[0], { targetMode: "saved" });
     return;
   }
 
@@ -153,21 +161,21 @@ function getHistoryTag(story) {
 }
 
 function renderStoryList() {
-  const offlineStoryId = state.tabs.offline.story?.id;
+  const libraryStoryId = state.tabs.library.story?.id;
   els.list.innerHTML = "";
   for (const story of state.stories) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "story-item" + (offlineStoryId === story.id ? " selected" : "");
+    btn.className = "story-item" + (libraryStoryId === story.id ? " selected" : "");
     btn.textContent = story.title;
-    btn.addEventListener("click", () => selectStory(story, { targetMode: "offline" }));
+    btn.addEventListener("click", () => selectStory(story, { targetMode: "library" }));
     els.list.appendChild(btn);
   }
 }
 
 function renderHistoryList() {
   const showFavs = state.historyTab === "favorites";
-  const offlineStoryId = state.tabs.offline.story?.id;
+  const savedStoryId = state.tabs.saved.story?.id;
   const items = state.saved
     .filter((s) => Boolean(s.favorite) === showFavs)
     .sort((a, b) =>
@@ -194,7 +202,7 @@ function renderHistoryList() {
 
     const openBtn = document.createElement("button");
     openBtn.type = "button";
-    openBtn.className = "story-item" + (offlineStoryId === story.id ? " selected" : "");
+    openBtn.className = "story-item" + (savedStoryId === story.id ? " selected" : "");
 
     const title = document.createElement("span");
     title.className = "history-title";
@@ -204,7 +212,7 @@ function renderHistoryList() {
     tag.textContent = getHistoryTag(story);
 
     openBtn.append(title, tag);
-    openBtn.addEventListener("click", () => selectStory(story, { targetMode: "offline" }));
+    openBtn.addEventListener("click", () => selectStory(story, { targetMode: "saved" }));
 
     const delBtn = document.createElement("button");
     delBtn.type = "button";
@@ -225,6 +233,10 @@ function renderHistoryList() {
 
       resetArmedDelete();
       await window.StoryDB.remove(story.id);
+      if (state.tabs.saved.story?.id === story.id) {
+        state.tabs.saved.story = null;
+        state.tabs.saved.index = 0;
+      }
       await refreshSaved();
     });
 
@@ -361,7 +373,9 @@ if (els.modeTabs) {
 }
 
 window.addEventListener("offline", () => {
-  setMode("offline");
+  if (state.mode === "online") {
+    setMode(state.saved.length ? "saved" : "library");
+  }
 });
 
 if (els.instructionsForm) {
@@ -438,6 +452,10 @@ els.clearHistoryBtn.addEventListener("click", async () => {
   resetArmedClearAll();
   resetArmedDelete();
   await window.StoryDB.clearNonFavorites();
+  if (state.tabs.saved.story && !isFavorite(state.tabs.saved.story.id)) {
+    state.tabs.saved.story = null;
+    state.tabs.saved.index = 0;
+  }
   await refreshSaved();
 });
 
@@ -526,7 +544,12 @@ async function init() {
   state.stories = [...activeStories].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   await refreshSaved();
   renderStoryList();
-  setMode(navigator.onLine ? "online" : "offline");
+
+  if (navigator.onLine) {
+    setMode("online");
+  } else {
+    setMode(state.saved.length ? "saved" : "library");
+  }
 }
 
 init();
