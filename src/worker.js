@@ -364,9 +364,11 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
     return fail("missing_api_key", 500, {}, isAdminTest);
   }
 
-  const primaryModel = settings.primary_model || "gemini-3.8-flash";
-  const fallbackModel = settings.fallback_model || "gemini-3.5-flash-lite";
-  const modelsToTry = [...new Set([primaryModel, fallbackModel].filter(Boolean))];
+  const primaryModel = settings.primary_model || "gemini-3.5-flash-lite";
+  const fallbackModel = settings.fallback_model || "gemini-3.8-flash";
+  // מנסה את המודל הראשי פעמיים (עם הפסקה של 2 שניות) ואז עובר לגיבוי
+  const modelsToTry = [primaryModel, primaryModel, fallbackModel].filter(Boolean);
+
   const systemRules = settings.system_rules || DEFAULT_SYSTEM_RULES;
 
   const hardLengthAndSafetyRule =
