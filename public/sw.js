@@ -1,11 +1,11 @@
-const CACHE_NAME = "hasipur-cache-v16";
+const CACHE_NAME = "hasipur-cache-v15";
 
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./style.css",
+  "./styles.css",
   "./db.js",
-  "./storyService.js",
+  "./story-api.js",
   "./speech.js",
   "./app.js",
   "./stories.json",
