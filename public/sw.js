@@ -1,4 +1,4 @@
-const CACHE_NAME = "hasipur-cache-v20";
+const CACHE_NAME = "hasipur-cache-v21";
 
 const APP_SHELL = [
   "./",
