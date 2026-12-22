@@ -842,7 +842,8 @@ async function verifyResendWebhook(request, rawBody, secret) {
 }
 
 async function handleInboundWebhook(request, env) {
-  if (!env.DB || !env.RESEND_API_KEY) {
+  const receiveKey = env.RESEMD_API_KEY_RECEIVED || env.RESEND_API_KEY;
+  if (!env.DB || !receiveKey) {
     return json({ error: "not_configured" }, 500);
   }
   const rawBody = await request.text();
@@ -863,10 +864,11 @@ async function handleInboundWebhook(request, env) {
   }
 
   const emailId = String(event.data.email_id);
-  const endpoint = ["https://api", "resend", "com/emails/receiving/"].join(".") + encodeURIComponent(emailId);
-  const res = await fetch(endpoint, {
-    headers: { "Authorization": `Bearer ${env.RESEND_API_KEY}` }
+  const apiBase = ["https://api", "resend", "com"].join(".");
+  const res = await fetch(`${apiBase}/emails/receiving/${encodeURIComponent(emailId)}`, {
+    headers: { "Authorization": `Bearer ${receiveKey}` }
   });
+
 
   if (!res.ok) {
     return json({ error: "failed_to_fetch_email" }, 502);
