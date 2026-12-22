@@ -786,7 +786,7 @@ async function sendOtpEmail(apiKey, toEmail, code) {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        from: "onboarding@resend.dev",
+        from: "Hasipur Sheli <onboarding@resend.dev>",
         to: [toEmail],
         subject: `קוד אימות לכניסה לממשק הניהול: ${code}`,
         text: `קוד האימות החד-פעמי שלך הוא: ${code}\nהקוד תקף ל-5 דקות.`
