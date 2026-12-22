@@ -863,8 +863,8 @@ async function handleInboundWebhook(request, env) {
   }
 
   const emailId = String(event.data.email_id);
-  const apiBase = ["https://api", "resend", "com"].join(".");
-  const res = await fetch(`${apiBase}/emails/receiving/${encodeURIComponent(emailId)}`, {
+  const endpoint = ["https://api", "resend", "com/emails/receiving/"].join(".") + encodeURIComponent(emailId);
+  const res = await fetch(endpoint, {
     headers: { "Authorization": `Bearer ${env.RESEND_API_KEY}` }
   });
 
