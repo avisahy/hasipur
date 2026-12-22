@@ -250,9 +250,29 @@
 
   $("logoutBtn").addEventListener("click", logout);
   $("refreshBtn").addEventListener("click", () => loadOverview().catch(alert));
+  
   if ($("refreshInboxBtn")) {
-    $("refreshInboxBtn").addEventListener("click", () => loadOverview().catch(alert));
+    $("refreshInboxBtn").addEventListener("click", async () => {
+      const btn = $("refreshInboxBtn");
+      const statusEl = $("inboxRefreshStatus");
+      btn.disabled = true;
+      btn.textContent = "מרענן...";
+      if (statusEl) statusEl.textContent = "";
+      try {
+        await loadOverview();
+        if (statusEl) {
+          statusEl.textContent = "עודכן כעת ✓";
+          setTimeout(() => { statusEl.textContent = ""; }, 2500);
+        }
+      } catch (err) {
+        if (statusEl) statusEl.textContent = "שגיאה: " + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "רענן הודעות";
+      }
+    });
   }
+
 
   $("adminTabs").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-tab]");
