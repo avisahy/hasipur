@@ -26,7 +26,7 @@ const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 const ALLOWED_ORIGIN = "https://" + ["hasipur", "sheli", "workers", "dev"].join(".");
 const GEMINI_HOST = ["generativelanguage", "googleapis", "com"].join(".");
 const TOKEN_TTL_SEC = 24 * 60 * 60;
-const COOKIE_NAME = "hasipur_admin_sess";
+const COOKIE_NAME = "__Host-hasipur_admin_sess";
 const TURNSTILE_HOST = ["challenges", "cloudflare", "com"].join(".");
 
 const ERROR_NOTES = {
@@ -76,12 +76,13 @@ export default {
     return withSecurityHeaders(assetRes, url.pathname);
   }
 };
-
 function withSecurityHeaders(response, pathname = "") {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+
   if (pathname.startsWith("/admin")) {
     headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   }
@@ -102,6 +103,15 @@ function isJsonRequest(request) {
   const ct = (request.headers.get("Content-Type") || "").toLowerCase();
   return ct.includes("application/json");
 }
+
+function normalizeForFilter(text) {
+  return String(text || "")
+    .normalize("NFKC")
+    .replace(/[\u0591-\u05C7]/g, "")
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "")
+    .toLowerCase();
+}
+
 async function ensureSchema(env) {
   if (schemaReady || !env.DB) return;
   await env.DB.batch([
@@ -314,11 +324,13 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
         })
       });
       const verifyData = await verifyRes.json().catch(() => ({ success: false }));
+      const expectedHost = new URL(request.url).hostname;
 
-      if (!verifyData.success) {
+      if (!verifyData.success || (verifyData.hostname && verifyData.hostname !== expectedHost)) {
         logQueryAsync(env, ctx, {
           maskedIp, country, city, status: "blocked", errorCode: "bot_blocked",
-          debugDetail: JSON.stringify(verifyData["error-codes"] || []), latencyMs: Date.now() - startedAt
+          debugDetail: JSON.stringify(verifyData["error-codes"] || [verifyData.hostname || "bad_host"]),
+          latencyMs: Date.now() - startedAt
         });
         return fail("bot_blocked", 403, { reason: "turnstile_failed" }, false);
       }
@@ -346,11 +358,11 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
 
   const blockedList = String(settings.blocked_words || "")
     .split(/[\n,]+/)
-    .map((w) => w.trim().toLowerCase())
+    .map((w) => normalizeForFilter(w.trim()))
     .filter(Boolean);
 
-  const lowerPrompt = cleanPrompt.toLowerCase();
-  const matchedWord = blockedList.find((word) => lowerPrompt.includes(word));
+  const normalizedPrompt = normalizeForFilter(cleanPrompt);
+  const matchedWord = blockedList.find((word) => normalizedPrompt.includes(word));
   if (matchedWord && !isAdminTest) {
     logQueryAsync(env, ctx, {
       maskedIp, country, city, audience: parsedAudience, prompt: cleanPrompt,
@@ -359,13 +371,12 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
     });
     return fail("blocked_word", 400, { matchedWord }, false);
   }
-
   if (!env.GEMINI_API_KEY) {
     return fail("missing_api_key", 500, {}, isAdminTest);
   }
 
-  const primaryModel = settings.primary_model || "gemini-3.5-flash-lite";
-  const fallbackModel = settings.fallback_model || "gemini-4-hydrogen";
+  const primaryModel = settings.primary_model || "gemini-3.8-flash";
+  const fallbackModel = settings.fallback_model || "gemini-3.5-flash-lite";
   const modelsToTry = [primaryModel, primaryModel, fallbackModel].filter(Boolean);
   const systemRules = settings.system_rules || DEFAULT_SYSTEM_RULES;
 
@@ -391,7 +402,6 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
     generationConfig: {
       maxOutputTokens: 950
     }
-
   });
 
   let geminiRes = null;
@@ -438,7 +448,6 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
     }
     break;
   }
-
 
   if (!geminiRes || !geminiRes.ok) {
     const upstreamStatus = geminiRes?.status ?? 502;
@@ -503,7 +512,21 @@ async function handleAdminApi(request, env, ctx, pathname) {
 
     const now = Date.now();
     const MAX_ATTEMPTS = 3;
+    const GLOBAL_MAX_ATTEMPTS = 12;
     const LOCK_DURATION_MS = 15 * 60 * 1000;
+
+    await env.DB.prepare("DELETE FROM login_attempts WHERE locked_until > 0 AND locked_until < ?")
+      .bind(now - 24 * 60 * 60 * 1000)
+      .run()
+      .catch(() => {});
+
+    const globalRow = await env.DB.prepare(
+      "SELECT SUM(attempts) as total FROM login_attempts WHERE locked_until = 0 OR locked_until > ?"
+    ).bind(now).first().catch(() => ({ total: 0 }));
+
+    if (Number(globalRow?.total || 0) >= GLOBAL_MAX_ATTEMPTS) {
+      return json({ error: "זוהו ניסיונות התחברות חריגים. הגישה נחסמה זמנית ל-15 דקות." }, 429);
+    }
 
     const record = await env.DB.prepare(
       "SELECT attempts, locked_until FROM login_attempts WHERE ip = ?"
@@ -516,6 +539,7 @@ async function handleAdminApi(request, env, ctx, pathname) {
 
     const body = await request.json().catch(() => ({}));
     const password = String(body?.password || "");
+    const otpCode = String(body?.otp || "").trim();
     const valid = await verifyAdminPassword(password, env);
 
     if (!valid) {
@@ -535,6 +559,34 @@ async function handleAdminApi(request, env, ctx, pathname) {
       return json({ error: `סיסמה שגויה. נותרו עוד ${left} ניסיונות לפני נעילה.` }, 401);
     }
 
+    // אימות דו-שלבי במייל (מופעל אוטומטית אם הוגדרו RESEND_API_KEY ו-ADMIN_EMAIL)
+    if (env.RESEND_API_KEY && env.ADMIN_EMAIL) {
+      if (!otpCode) {
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const exp = now + 5 * 60 * 1000;
+        const otpHash = await sha256Hex(`${code}:${exp}`);
+        await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_otp', ?)")
+          .bind(`${exp}:${otpHash}`)
+          .run();
+
+        const emailSent = await sendOtpEmail(env.RESEND_API_KEY, env.ADMIN_EMAIL, code);
+        if (!emailSent) {
+          return json({ error: "שגיאה בשליחת קוד האימות למייל. בדוק את הגדרות Resend." }, 502);
+        }
+        return json({ otpRequired: true, message: "קוד אימות בן 6 ספרות נשלח למייל המוגדר במערכת." }, 200);
+      }
+
+      const otpRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'admin_otp'").first().catch(() => null);
+      const [expStr, storedOtpHash] = String(otpRow?.value || "").split(":");
+      const exp = Number(expStr);
+      const inputOtpHash = await sha256Hex(`${otpCode}:${exp}`);
+
+      if (!exp || now > exp || !storedOtpHash || !timingSafeEqual(inputOtpHash, storedOtpHash)) {
+        return json({ error: "קוד האימות שגוי או שפג תוקפו." }, 401);
+      }
+      await env.DB.prepare("DELETE FROM settings WHERE key = 'admin_otp'").run();
+    }
+
     await env.DB.prepare("DELETE FROM login_attempts WHERE ip = ?").bind(clientKey).run();
     const token = await signAdminToken(env);
     return jsonWithCookie({ ok: true }, 200, buildSessionCookie(token, TOKEN_TTL_SEC));
@@ -548,9 +600,10 @@ async function handleAdminApi(request, env, ctx, pathname) {
   if (!isAuth) {
     return json({ error: "unauthorized" }, 401);
   }
-
   if (pathname === "/api/admin/overview" && request.method === "GET") {
     const settings = await getSettingsMap(env);
+    delete settings.admin_pass_hash;
+    delete settings.admin_otp;
     const { results: logs } = await env.DB.prepare(
       "SELECT * FROM query_logs ORDER BY created_at DESC LIMIT 200"
     ).all();
@@ -696,6 +749,7 @@ async function handleAdminApi(request, env, ctx, pathname) {
   if (pathname === "/api/admin/export-all" && request.method === "GET") {
     const settings = await getSettingsMap(env);
     delete settings.admin_pass_hash;
+    delete settings.admin_otp;
     const { results: logs } = await env.DB.prepare("SELECT * FROM query_logs ORDER BY created_at DESC").all();
     const { results: stories } = await env.DB.prepare("SELECT * FROM library_stories ORDER BY created_at DESC").all();
 
@@ -722,8 +776,29 @@ async function handleAdminApi(request, env, ctx, pathname) {
 
   return json({ error: "not_found" }, 404);
 }
+async function sendOtpEmail(apiKey, toEmail, code) {
+  try {
+    const res = await fetch("https://resend.com", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from: "הסיפור שלי <onboarding@resend.dev>",
+        to: [toEmail],
+        subject: `קוד אימות לכניסה לממשק הניהול: ${code}`,
+        text: `קוד האימות החד-פעמי שלך הוא: ${code}\nהקוד תקף ל-5 דקות.`
+      })
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 function buildSessionCookie(token, maxAgeSec) {
-  return `${COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/api/admin; Max-Age=${maxAgeSec}`;
+  return `${COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}`;
 }
 
 function getCookieValue(request, name) {
@@ -798,6 +873,10 @@ function isAllowedRequestOrigin(request) {
 
   if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
     return false;
+  }
+
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    if (!origin) return false;
   }
 
   if (origin) {
