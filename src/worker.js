@@ -778,24 +778,31 @@ async function handleAdminApi(request, env, ctx, pathname) {
 }
 async function sendOtpEmail(apiKey, toEmail, code) {
   try {
-    const res = await fetch("https://resend.com", {
+    const endpoint = ["https://api", "resend", "com/emails"].join(".");
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        from: "הסיפור שלי <onboarding@resend.dev>",
+        from: "onboarding@resend.dev",
         to: [toEmail],
         subject: `קוד אימות לכניסה לממשק הניהול: ${code}`,
         text: `קוד האימות החד-פעמי שלך הוא: ${code}\nהקוד תקף ל-5 דקות.`
       })
     });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.error("[Resend Error]", res.status, errText);
+    }
     return res.ok;
-  } catch {
+  } catch (err) {
+    console.error("[Resend Exception]", err);
     return false;
   }
 }
+
 
 function buildSessionCookie(token, maxAgeSec) {
   return `${COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}`;
