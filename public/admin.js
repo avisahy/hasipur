@@ -151,6 +151,44 @@
       });
     });
   }
+  function renderInbox(emails) {
+    const container = $("inboxList");
+    if (!container) return;
+    if (!emails.length) {
+      container.innerHTML = `<p class="status">אין עדיין הודעות נכנסות.</p>`;
+      return;
+    }
+
+    container.innerHTML = emails.map((m) => {
+      const dateStr = new Date(m.created_at).toLocaleString("he-IL", {
+        day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit"
+      });
+      return `
+        <div class="stat-card" style="display:grid;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:1rem;">${escapeHtml(m.subject)}</strong>
+            <span class="mono">${escapeHtml(dateStr)}</span>
+          </div>
+          <div class="mono">מאת: ${escapeHtml(m.from_addr)} · אל: ${escapeHtml(m.to_addr)}</div>
+          <div style="white-space:pre-wrap;font-size:0.92rem;color:var(--text);background:#121722;padding:10px;border-radius:8px;border:1px solid var(--line);">${escapeHtml(m.body_text)}</div>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="button" class="btn small danger" data-del-email="${escapeHtml(m.id)}">מחק הודעה</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    container.querySelectorAll("[data-del-email]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("למחוק הודעה זו מהתצוגה באדמין?")) return;
+        await api("/api/admin/emails", {
+          method: "DELETE",
+          body: JSON.stringify({ id: btn.dataset.delEmail })
+        });
+        await loadOverview();
+      });
+    });
+  }
 
   function fillSettings(settings) {
     $("setAiEnabled").checked = settings.ai_enabled !== "false";
@@ -167,6 +205,7 @@
     renderStats(data.logs || []);
     renderLogs(data.logs || []);
     renderStories(data.stories || []);
+    renderInbox(data.emails || []);
     fillSettings(data.settings || {});
   }
   $("resetLoginBtn").addEventListener("click", resetLoginForm);
@@ -211,13 +250,16 @@
 
   $("logoutBtn").addEventListener("click", logout);
   $("refreshBtn").addEventListener("click", () => loadOverview().catch(alert));
+  if ($("refreshInboxBtn")) {
+    $("refreshInboxBtn").addEventListener("click", () => loadOverview().catch(alert));
+  }
 
   $("adminTabs").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-tab]");
     if (!btn) return;
     const target = btn.dataset.tab;
     $("adminTabs").querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c === btn));
-    ["stats", "library", "settings"].forEach((t) => {
+    ["stats", "inbox", "library", "settings"].forEach((t) => {
       $(`tab-${t}`).hidden = t !== target;
     });
   });
