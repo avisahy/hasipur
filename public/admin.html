@@ -108,12 +108,16 @@
         <div class="panel">
           <div class="history-head">
             <h2 class="section-title">דואר נכנס (Resend Inbound)</h2>
-            <button type="button" class="btn small" id="refreshInboxBtn">רענן הודעות</button>
+            <div class="row-actions" style="margin:0;align-items:center;">
+              <span class="status" id="inboxRefreshStatus" style="margin:0;"></span>
+              <button type="button" class="btn small" id="refreshInboxBtn">רענן הודעות</button>
+            </div>
           </div>
           <p class="sub" style="margin:0 0 12px;">מיילים שנשלחו לכתובת שלך ב-Resend נשמרים כאן אוטומטית.</p>
           <div id="inboxList" class="field-grid"></div>
         </div>
       </section>
+
       <section id="tab-library" hidden>
         <div class="panel">
           <h2 class="section-title" style="margin-bottom:10px;">הוספה / עריכת סיפור קבוע בספרייה</h2>
