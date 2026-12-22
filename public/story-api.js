@@ -120,9 +120,32 @@
       clearTimeout(timeoutId);
       try {
         window.turnstile?.reset?.();
+        window.onTurnstileReset?.();
       } catch {}
     }
   }
+
+    window.onTurnstileSuccess = function () {
+    const badge = document.getElementById("securityBadge");
+    if (badge) {
+      badge.classList.add("verified");
+      badge.textContent = "Cloudflare מוגן אוטומטית מפני בוטים";
+    }
+    const btn = document.getElementById("generateBtn");
+    if (btn && btn.dataset.lockedByTurnstile === "true") {
+      btn.disabled = false;
+      btn.textContent = "צור סיפור";
+      delete btn.dataset.lockedByTurnstile;
+    }
+  };
+
+  window.onTurnstileReset = function () {
+    const badge = document.getElementById("securityBadge");
+    if (badge) {
+      badge.classList.remove("verified");
+      badge.textContent = "מאמת הגנת בוטים...";
+    }
+  };
 
 
   window.StoryService = {
