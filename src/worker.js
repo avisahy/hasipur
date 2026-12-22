@@ -68,6 +68,10 @@ export default {
       return handleGenerateStory(request, env, ctx, false);
     }
 
+    if (url.pathname === "/api/inbound-webhook" && request.method === "POST") {
+      return handleInboundWebhook(request, env);
+    }
+
     if (url.pathname.startsWith("/api/admin/")) {
       return handleAdminApi(request, env, ctx, url.pathname);
     }
@@ -144,6 +148,14 @@ async function ensureSchema(env) {
       ip TEXT PRIMARY KEY,
       attempts INTEGER NOT NULL,
       locked_until INTEGER NOT NULL
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS inbound_emails (
+      id TEXT PRIMARY KEY,
+      created_at INTEGER NOT NULL,
+      from_addr TEXT NOT NULL,
+      to_addr TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      body_text TEXT NOT NULL
     )`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_logs_created ON query_logs(created_at DESC)`)
   ]);
@@ -559,7 +571,6 @@ async function handleAdminApi(request, env, ctx, pathname) {
       return json({ error: `סיסמה שגויה. נותרו עוד ${left} ניסיונות לפני נעילה.` }, 401);
     }
 
-    // אימות דו-שלבי במייל: קוד קריפטוגרפי בן 8 ספרות + מחיקה אחרי 3 טעויות
     if (env.RESEND_API_KEY && env.ADMIN_EMAIL) {
       if (!otpCode) {
         const randBuf = new Uint32Array(1);
@@ -627,6 +638,9 @@ async function handleAdminApi(request, env, ctx, pathname) {
     const { results: stories } = await env.DB.prepare(
       "SELECT id, audience, title, paragraphs, created_at FROM library_stories ORDER BY created_at DESC"
     ).all();
+    const { results: emails } = await env.DB.prepare(
+      "SELECT * FROM inbound_emails ORDER BY created_at DESC LIMIT 100"
+    ).all().catch(() => ({ results: [] }));
 
     return json({
       settings,
@@ -634,8 +648,17 @@ async function handleAdminApi(request, env, ctx, pathname) {
       stories: (stories || []).map((s) => ({
         ...s,
         paragraphs: JSON.parse(s.paragraphs || "[]")
-      }))
+      })),
+      emails: emails || []
     }, 200);
+  }
+
+  if (pathname === "/api/admin/emails" && request.method === "DELETE") {
+    const body = await request.json().catch(() => ({}));
+    const id = String(body?.id || "").trim();
+    if (!id) return json({ error: "missing_id" }, 400);
+    await env.DB.prepare("DELETE FROM inbound_emails WHERE id = ?").bind(id).run();
+    return json({ ok: true }, 200);
   }
 
   if (pathname === "/api/admin/settings" && request.method === "POST") {
@@ -793,6 +816,77 @@ async function handleAdminApi(request, env, ctx, pathname) {
 
   return json({ error: "not_found" }, 404);
 }
+async function verifyResendWebhook(request, rawBody, secret) {
+  if (!secret) return true;
+  const svixId = request.headers.get("svix-id") || "";
+  const svixTs = request.headers.get("svix-timestamp") || "";
+  const svixSig = request.headers.get("svix-signature") || "";
+  if (!svixId || !svixTs || !svixSig) return false;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (Math.abs(nowSec - Number(svixTs)) > 300) return false;
+
+  const secretBase64 = secret.startsWith("whsec_") ? secret.slice(6) : secret;
+  const keyBytes = Uint8Array.from(atob(secretBase64), (c) => c.charCodeAt(0));
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const signedPayload = `${svixId}.${svixTs}.${rawBody}`;
+  const sigBuf = await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(signedPayload));
+  const expectedSig = btoa(String.fromCharCode(...new Uint8Array(sigBuf)));
+
+  return svixSig.split(" ").some((part) => {
+    const val = part.split(",")[1] || "";
+    return val && timingSafeEqual(val, expectedSig);
+  });
+}
+
+async function handleInboundWebhook(request, env) {
+  if (!env.DB || !env.RESEND_API_KEY) {
+    return json({ error: "not_configured" }, 500);
+  }
+  const rawBody = await request.text();
+  const validSig = await verifyResendWebhook(request, rawBody, env.RESEND_WEBHOOK_SECRET);
+  if (!validSig) {
+    return json({ error: "invalid_signature" }, 401);
+  }
+
+  let event;
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+
+  if (event?.type !== "email.received" || !event?.data?.email_id) {
+    return json({ ok: true, ignored: true }, 200);
+  }
+
+  const emailId = String(event.data.email_id);
+  const apiBase = ["https://api", "resend", "com"].join(".");
+  const res = await fetch(`${apiBase}/emails/receiving/${encodeURIComponent(emailId)}`, {
+    headers: { "Authorization": `Bearer ${env.RESEND_API_KEY}` }
+  });
+
+  if (!res.ok) {
+    return json({ error: "failed_to_fetch_email" }, 502);
+  }
+
+  const emailData = await res.json();
+  await ensureSchema(env);
+
+  const fromAddr = String(emailData.from || event.data.from || "לא ידוע").slice(0, 150);
+  const toAddr = Array.isArray(emailData.to) ? emailData.to.join(", ") : String(emailData.to || "");
+  const subject = String(emailData.subject || "(ללא נושא)").slice(0, 200);
+  const bodyText = String(emailData.text || emailData.html?.replace(/<[^>]+>/g, " ") || "(ללא תוכן)").trim().slice(0, 5000);
+
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO inbound_emails (id, created_at, from_addr, to_addr, subject, body_text) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(emailId, Date.now(), fromAddr, toAddr.slice(0, 150), subject, bodyText).run();
+
+  return json({ ok: true }, 200);
+}
+
 async function sendOtpEmail(apiKey, toEmail, code, request) {
   const ip = request?.headers?.get("CF-Connecting-IP") || "לא ידוע";
   const city = request?.cf?.city || "";
@@ -849,8 +943,6 @@ async function sendOtpEmail(apiKey, toEmail, code, request) {
     return false;
   }
 }
-
-
 
 function buildSessionCookie(token, maxAgeSec) {
   return `${COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}`;
