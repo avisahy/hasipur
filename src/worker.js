@@ -559,31 +559,48 @@ async function handleAdminApi(request, env, ctx, pathname) {
       return json({ error: `סיסמה שגויה. נותרו עוד ${left} ניסיונות לפני נעילה.` }, 401);
     }
 
-    // אימות דו-שלבי במייל (מופעל אוטומטית אם הוגדרו RESEND_API_KEY ו-ADMIN_EMAIL)
+    // אימות דו-שלבי במייל: קוד קריפטוגרפי בן 8 ספרות + מחיקה אחרי 3 טעויות
     if (env.RESEND_API_KEY && env.ADMIN_EMAIL) {
       if (!otpCode) {
-        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const randBuf = new Uint32Array(1);
+        crypto.getRandomValues(randBuf);
+        const code = String(10000000 + (randBuf[0] % 90000000));
         const exp = now + 5 * 60 * 1000;
         const otpHash = await sha256Hex(`${code}:${exp}`);
         await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_otp', ?)")
-          .bind(`${exp}:${otpHash}`)
+          .bind(`${exp}:${otpHash}:0`)
           .run();
 
         const emailSent = await sendOtpEmail(env.RESEND_API_KEY, env.ADMIN_EMAIL, code, request);
         if (!emailSent) {
           return json({ error: "שגיאה בשליחת קוד האימות למייל. בדוק את הגדרות Resend." }, 502);
         }
-        return json({ otpRequired: true, message: "קוד אימות בן 6 ספרות נשלח למייל המוגדר במערכת." }, 200);
+        return json({ otpRequired: true, message: "קוד אימות בן 8 ספרות נשלח למייל המוגדר במערכת." }, 200);
       }
 
       const otpRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'admin_otp'").first().catch(() => null);
-      const [expStr, storedOtpHash] = String(otpRow?.value || "").split(":");
+      const [expStr, storedOtpHash, failsStr] = String(otpRow?.value || "").split(":");
       const exp = Number(expStr);
+      const fails = Number(failsStr || 0);
       const inputOtpHash = await sha256Hex(`${otpCode}:${exp}`);
 
-      if (!exp || now > exp || !storedOtpHash || !timingSafeEqual(inputOtpHash, storedOtpHash)) {
-        return json({ error: "קוד האימות שגוי או שפג תוקפו." }, 401);
+      if (!exp || now > exp || !storedOtpHash) {
+        await env.DB.prepare("DELETE FROM settings WHERE key = 'admin_otp'").run();
+        return json({ error: "פג תוקף קוד האימות. לחץ 'התחל מחדש' לקבלת קוד חדש." }, 401);
       }
+
+      if (!timingSafeEqual(inputOtpHash, storedOtpHash)) {
+        const nextFails = fails + 1;
+        if (nextFails >= 3) {
+          await env.DB.prepare("DELETE FROM settings WHERE key = 'admin_otp'").run();
+          return json({ error: "הזנת קוד שגוי 3 פעמים. הקוד בוטל — התחל מחדש." }, 401);
+        }
+        await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_otp', ?)")
+          .bind(`${exp}:${storedOtpHash}:${nextFails}`)
+          .run();
+        return json({ error: `קוד האימות שגוי. נותרו עוד ${3 - nextFails} ניסיונות.` }, 401);
+      }
+
       await env.DB.prepare("DELETE FROM settings WHERE key = 'admin_otp'").run();
     }
 
