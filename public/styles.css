@@ -296,3 +296,28 @@ body {
   font-weight: bold;
 }
 
+.security-badge::before {
+  content: "•";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: rgba(152, 162, 179, 0.15);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: bold;
+  transition: all 0.2s ease;
+}
+
+.security-badge.verified {
+  color: #cfd6e3;
+}
+
+.security-badge.verified::before {
+  content: "✓";
+  background: rgba(110, 231, 183, 0.15);
+  color: #6ee7b7;
+}
+
