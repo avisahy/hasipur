@@ -1,9 +1,10 @@
-const CACHE_NAME = "hasipur-cache-v27";
+const CACHE_NAME = "hasipur-cache-v29";
 
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
+  "./init.js",
   "./db.js",
   "./story-api.js",
   "./speech.js",
@@ -13,6 +14,7 @@ const APP_SHELL = [
   "./icons/icon-192.png",
   "./icons/icon-512.png"
 ];
+
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
