@@ -68,8 +68,8 @@ export default {
       return handleGenerateStory(request, env, ctx, false);
     }
 
-    if (url.pathname === "/api/inbound-webhook" && request.method === "POST") {
-      return handleInboundWebhook(request, env);
+    if (url.pathname === "/api/contact") {
+      return handleContactForm(request, env);
     }
 
     if (url.pathname.startsWith("/api/admin/")) {
@@ -93,7 +93,7 @@ function withSecurityHeaders(response, pathname = "") {
   const tsOrigin = "https://" + TURNSTILE_HOST;
   headers.set(
     "Content-Security-Policy",
-    `default-src 'self'; script-src 'self' 'unsafe-inline' ${tsOrigin}; frame-src ${tsOrigin}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${tsOrigin}; frame-ancestors 'none';`
+    `default-src 'self'; script-src 'self' ${tsOrigin}; frame-src ${tsOrigin}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${tsOrigin}; frame-ancestors 'none';`
   );
 
   return new Response(response.body, {
@@ -254,6 +254,103 @@ async function handlePublicStories(env) {
   } catch {
     return json({ stories: [] }, 200);
   }
+}
+async function handleContactForm(request, env) {
+  if (request.method !== "POST") {
+    return json({ error: "method_not_allowed" }, 405);
+  }
+  if (!isJsonRequest(request)) {
+    return json({ error: "invalid_content_type" }, 415);
+  }
+  if (!isAllowedRequestOrigin(request)) {
+    return json({ error: "forbidden_origin" }, 403);
+  }
+  const contentLength = Number(request.headers.get("Content-Length") || 0);
+  if (contentLength > 6000) {
+    return json({ error: "payload_too_large" }, 413);
+  }
+  if (!env.DB) {
+    return json({ error: "db_unavailable" }, 500);
+  }
+
+  const rawIp = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (env.STORY_RATE_LIMITER) {
+    const windowBucket = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS);
+    const { success } = await env.STORY_RATE_LIMITER.limit({
+      key: `contact:${rawIp}:${windowBucket}`
+    });
+    if (!success) {
+      return json({ error: "rate_limited" }, 429);
+    }
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+
+  // מלכודת דבש (Honeypot): בוטים שממלאים שדה נסתר נחסמים מיד בשקט
+  if (String(body?.website || "").trim() !== "") {
+    return json({ ok: true }, 200);
+  }
+
+  if (env.TURNSTILE_SECRET_KEY) {
+    const turnstileToken = String(body?.turnstileToken || "").trim();
+    if (!turnstileToken) {
+      return json({ error: "bot_blocked" }, 403);
+    }
+    const verifyUrl = `https://${TURNSTILE_HOST}/turnstile/v0/siteverify`;
+    const verifyRes = await fetch(verifyUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        secret: env.TURNSTILE_SECRET_KEY,
+        response: turnstileToken,
+        remoteip: rawIp
+      })
+    });
+    const verifyData = await verifyRes.json().catch(() => ({ success: false }));
+    const expectedHost = new URL(request.url).hostname;
+    if (!verifyData.success || (verifyData.hostname && verifyData.hostname !== expectedHost)) {
+      return json({ error: "bot_blocked" }, 403);
+    }
+  }
+
+  const senderName = String(body?.name || "אנונימי").trim().slice(0, 80);
+  const replyTo = String(body?.replyTo || "").trim().slice(0, 120);
+  const message = String(body?.message || "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, 2000);
+
+  if (message.length < 3) {
+    return json({ error: "empty_message" }, 400);
+  }
+
+  const settings = await getSettingsMap(env);
+  const blockedList = String(settings.blocked_words || "")
+    .split(/[\n,]+/)
+    .map((w) => normalizeForFilter(w.trim()))
+    .filter(Boolean);
+  const normalizedMsg = normalizeForFilter(`${senderName} ${message}`);
+  if (blockedList.some((w) => normalizedMsg.includes(w))) {
+    return json({ error: "blocked_word" }, 400);
+  }
+
+  await ensureSchema(env);
+  const msgId = `msg-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+  const loc = [request.cf?.city, request.cf?.country].filter(Boolean).join(", ");
+  const fromDisplay = replyTo ? `${senderName} (${replyTo})` : senderName;
+  const toDisplay = `טופס אתר · ${loc || "לא ידוע"} · ${maskIp(rawIp)}`;
+  const subject = `פנייה מאת ${senderName}`;
+
+  await env.DB.prepare(
+    "INSERT INTO inbound_emails (id, created_at, from_addr, to_addr, subject, body_text) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(msgId, Date.now(), fromDisplay, toDisplay, subject, message).run();
+
+  return json({ ok: true }, 200);
 }
 async function handleGenerateStory(request, env, ctx, isAdminTest) {
   const startedAt = Date.now();
@@ -628,6 +725,7 @@ async function handleAdminApi(request, env, ctx, pathname) {
   if (!isAuth) {
     return json({ error: "unauthorized" }, 401);
   }
+
   if (pathname === "/api/admin/overview" && request.method === "GET") {
     const settings = await getSettingsMap(env);
     delete settings.admin_pass_hash;
@@ -639,7 +737,7 @@ async function handleAdminApi(request, env, ctx, pathname) {
       "SELECT id, audience, title, paragraphs, created_at FROM library_stories ORDER BY created_at DESC"
     ).all();
     const { results: emails } = await env.DB.prepare(
-      "SELECT * FROM inbound_emails ORDER BY created_at DESC LIMIT 100"
+      "SELECT * FROM inbound_emails ORDER BY created_at DESC"
     ).all().catch(() => ({ results: [] }));
 
     return json({
@@ -690,15 +788,14 @@ async function handleAdminApi(request, env, ctx, pathname) {
     }
 
     const salt = crypto.randomUUID();
-    const hash = await sha256Hex(`${salt}:${newPassword}`);
+    const hash = await pbkdf2Hex(newPassword, salt);
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_pass_hash', ?)")
-      .bind(`${salt}:${hash}`)
+      .bind(`pbkdf2:${salt}:${hash}`)
       .run();
 
     const token = await signAdminToken(env);
     return jsonWithCookie({ ok: true }, 200, buildSessionCookie(token, TOKEN_TTL_SEC));
   }
-
   if (pathname === "/api/admin/stories" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
     const id = String(body?.id || `lib-custom-${Date.now()}`).trim().slice(0, 64);
@@ -785,13 +882,13 @@ async function handleAdminApi(request, env, ctx, pathname) {
     await env.DB.batch(stmts);
     return json({ ok: true, count: validStories.length }, 200);
   }
-
   if (pathname === "/api/admin/export-all" && request.method === "GET") {
     const settings = await getSettingsMap(env);
     delete settings.admin_pass_hash;
     delete settings.admin_otp;
     const { results: logs } = await env.DB.prepare("SELECT * FROM query_logs ORDER BY created_at DESC").all();
     const { results: stories } = await env.DB.prepare("SELECT * FROM library_stories ORDER BY created_at DESC").all();
+    const { results: emails } = await env.DB.prepare("SELECT * FROM inbound_emails ORDER BY created_at DESC").all().catch(() => ({ results: [] }));
 
     return json({
       exportedAt: new Date().toISOString(),
@@ -801,7 +898,8 @@ async function handleAdminApi(request, env, ctx, pathname) {
         ...s,
         paragraphs: JSON.parse(s.paragraphs || "[]")
       })),
-      query_logs: logs || []
+      query_logs: logs || [],
+      inbound_emails: emails || []
     }, 200);
   }
 
@@ -815,78 +913,6 @@ async function handleAdminApi(request, env, ctx, pathname) {
   }
 
   return json({ error: "not_found" }, 404);
-}
-async function verifyResendWebhook(request, rawBody, secret) {
-  if (!secret) return true;
-  const svixId = request.headers.get("svix-id") || "";
-  const svixTs = request.headers.get("svix-timestamp") || "";
-  const svixSig = request.headers.get("svix-signature") || "";
-  if (!svixId || !svixTs || !svixSig) return false;
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (Math.abs(nowSec - Number(svixTs)) > 300) return false;
-
-  const secretBase64 = secret.startsWith("whsec_") ? secret.slice(6) : secret;
-  const keyBytes = Uint8Array.from(atob(secretBase64), (c) => c.charCodeAt(0));
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
-  );
-  const signedPayload = `${svixId}.${svixTs}.${rawBody}`;
-  const sigBuf = await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(signedPayload));
-  const expectedSig = btoa(String.fromCharCode(...new Uint8Array(sigBuf)));
-
-  return svixSig.split(" ").some((part) => {
-    const val = part.split(",")[1] || "";
-    return val && timingSafeEqual(val, expectedSig);
-  });
-}
-
-async function handleInboundWebhook(request, env) {
-  const receiveKey = env.RESEMD_API_KEY_RECEIVED || env.RESEND_API_KEY;
-  if (!env.DB || !receiveKey) {
-    return json({ error: "not_configured" }, 500);
-  }
-  const rawBody = await request.text();
-  const validSig = await verifyResendWebhook(request, rawBody, env.RESEND_WEBHOOK_SECRET);
-  if (!validSig) {
-    return json({ error: "invalid_signature" }, 401);
-  }
-
-  let event;
-  try {
-    event = JSON.parse(rawBody);
-  } catch {
-    return json({ error: "invalid_json" }, 400);
-  }
-
-  if (event?.type !== "email.received" || !event?.data?.email_id) {
-    return json({ ok: true, ignored: true }, 200);
-  }
-
-  const emailId = String(event.data.email_id);
-  const apiBase = ["https://api", "resend", "com"].join(".");
-  const res = await fetch(`${apiBase}/emails/receiving/${encodeURIComponent(emailId)}`, {
-    headers: { "Authorization": `Bearer ${receiveKey}` }
-  });
-
-
-  if (!res.ok) {
-    return json({ error: "failed_to_fetch_email" }, 502);
-  }
-
-  const emailData = await res.json();
-  await ensureSchema(env);
-
-  const fromAddr = String(emailData.from || event.data.from || "לא ידוע").slice(0, 150);
-  const toAddr = Array.isArray(emailData.to) ? emailData.to.join(", ") : String(emailData.to || "");
-  const subject = String(emailData.subject || "(ללא נושא)").slice(0, 200);
-  const bodyText = String(emailData.text || emailData.html?.replace(/<[^>]+>/g, " ") || "(ללא תוכן)").trim().slice(0, 5000);
-
-  await env.DB.prepare(
-    "INSERT OR IGNORE INTO inbound_emails (id, created_at, from_addr, to_addr, subject, body_text) VALUES (?, ?, ?, ?, ?, ?)"
-  ).bind(emailId, Date.now(), fromAddr, toAddr.slice(0, 150), subject, bodyText).run();
-
-  return json({ ok: true }, 200);
 }
 
 async function sendOtpEmail(apiKey, toEmail, code, request) {
@@ -945,7 +971,6 @@ async function sendOtpEmail(apiKey, toEmail, code, request) {
     return false;
   }
 }
-
 function buildSessionCookie(token, maxAgeSec) {
   return `${COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}`;
 }
@@ -972,10 +997,16 @@ async function verifyAdminPassword(inputPassword, env) {
     .first()
     .catch(() => null);
 
-  if (row?.value && row.value.includes(":")) {
-    const [salt, storedHash] = row.value.split(":");
-    const inputHash = await sha256Hex(`${salt}:${inputPassword}`);
-    return timingSafeEqual(inputHash, storedHash);
+  if (row?.value) {
+    const parts = row.value.split(":");
+    if (parts[0] === "pbkdf2" && parts.length === 3) {
+      const inputHash = await pbkdf2Hex(inputPassword, parts[1]);
+      return timingSafeEqual(inputHash, parts[2]);
+    }
+    if (parts.length === 2) {
+      const inputHash = await sha256Hex(`${parts[0]}:${inputPassword}`);
+      return timingSafeEqual(inputHash, parts[1]);
+    }
   }
 
   const envPass = String(env.ADMIN_PASSWORD || "");
@@ -1000,6 +1031,19 @@ async function verifyAdminToken(request, env) {
   const secret = await getSigningSecret(env);
   const expected = await sha256Hex(`${exp}:${secret}`);
   return timingSafeEqual(sig, expected);
+}
+
+async function pbkdf2Hex(password, salt) {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: enc.encode(salt), iterations: 100000, hash: "SHA-256" },
+    keyMaterial,
+    256
+  );
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function sha256Hex(text) {
