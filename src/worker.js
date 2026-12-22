@@ -569,7 +569,7 @@ async function handleAdminApi(request, env, ctx, pathname) {
           .bind(`${exp}:${otpHash}`)
           .run();
 
-        const emailSent = await sendOtpEmail(env.RESEND_API_KEY, env.ADMIN_EMAIL, code);
+        const emailSent = await sendOtpEmail(env.RESEND_API_KEY, env.ADMIN_EMAIL, code, request);
         if (!emailSent) {
           return json({ error: "שגיאה בשליחת קוד האימות למייל. בדוק את הגדרות Resend." }, 502);
         }
@@ -776,7 +776,41 @@ async function handleAdminApi(request, env, ctx, pathname) {
 
   return json({ error: "not_found" }, 404);
 }
-async function sendOtpEmail(apiKey, toEmail, code) {
+async function sendOtpEmail(apiKey, toEmail, code, request) {
+  const ip = request?.headers?.get("CF-Connecting-IP") || "לא ידוע";
+  const city = request?.cf?.city || "";
+  const country = request?.cf?.country || "לא ידוע";
+  const location = [city, country].filter(Boolean).join(", ");
+  const ua = (request?.headers?.get("User-Agent") || "לא ידוע").slice(0, 120);
+  const timeStr = new Date().toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" });
+
+  const htmlBody = `
+    <div dir="rtl" style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:20px;background:#121722;color:#e6e9ef;border-radius:12px;">
+      <h2 style="margin:0 0 12px;color:#f3d58d;">אימות כניסה · הסיפור שלי</h2>
+      <p style="margin:0 0 16px;font-size:15px;">קוד האימות החד-פעמי שלך (תקף ל-5 דקות):</p>
+      <div style="background:#181f2e;border:1px solid #232b3b;border-radius:10px;padding:14px;text-align:center;font-size:28px;font-weight:bold;letter-spacing:6px;color:#f3d58d;">
+        ${code}
+      </div>
+      <hr style="border:none;border-top:1px solid #232b3b;margin:18px 0;" />
+      <p style="margin:0 0 6px;font-size:13px;color:#98a2b3;"><strong>פרטי הבקשה:</strong></p>
+      <ul style="margin:0;padding-right:18px;font-size:13px;color:#cfd6e3;line-height:1.6;">
+        <li><strong>זמן:</strong> ${timeStr}</li>
+        <li><strong>מיקום משוער:</strong> ${location}</li>
+        <li><strong>כתובת IP:</strong> ${ip}</li>
+        <li><strong>דפדפן / מכשיר:</strong> ${ua}</li>
+      </ul>
+      <p style="margin:14px 0 0;font-size:12px;color:#e58c8c;">אם לא ניסית להתחבר כעת, מומלץ להחליף את סיסמת האדמין מיד.</p>
+    </div>
+  `;
+
+  const textBody = [
+    `קוד האימות החד-פעמי שלך הוא: ${code} (תקף ל-5 דקות).`,
+    `זמן: ${timeStr}`,
+    `מיקום: ${location}`,
+    `IP: ${ip}`,
+    `דפדפן: ${ua}`
+  ].join("\n");
+
   try {
     const endpoint = ["https://api", "resend", "com/emails"].join(".");
     const res = await fetch(endpoint, {
@@ -788,20 +822,17 @@ async function sendOtpEmail(apiKey, toEmail, code) {
       body: JSON.stringify({
         from: "Hasipur Sheli <onboarding@resend.dev>",
         to: [toEmail],
-        subject: `קוד אימות לכניסה לממשק הניהול: ${code}`,
-        text: `קוד האימות החד-פעמי שלך הוא: ${code}\nהקוד תקף ל-5 דקות.`
+        subject: `קוד אימות לאדמין: ${code}`,
+        html: htmlBody,
+        text: textBody
       })
     });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.error("[Resend Error]", res.status, errText);
-    }
     return res.ok;
-  } catch (err) {
-    console.error("[Resend Exception]", err);
+  } catch {
     return false;
   }
 }
+
 
 
 function buildSessionCookie(token, maxAgeSec) {
