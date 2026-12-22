@@ -52,7 +52,8 @@ const els = {
   historyTabs: document.getElementById("historyTabs"),
   clearHistoryBtn: document.getElementById("clearHistoryBtn"),
   clearAllWarning: document.getElementById("clearAllWarning"),
-  historyList: document.getElementById("historyList"), 
+  deleteOneWarning: document.getElementById("deleteOneWarning"),
+  historyList: document.getElementById("historyList"),
   historyStatus: document.getElementById("historyStatus")
 };
 
@@ -159,7 +160,12 @@ function loadPosition(storyId) {
 function resetArmedDelete() {
   clearTimeout(state.armedDeleteTimer);
   state.armedDeleteId = null;
+  if (els.deleteOneWarning) {
+    els.deleteOneWarning.hidden = true;
+    els.deleteOneWarning.textContent = "";
+  }
 }
+
 
 function resetArmedClearAll() {
   clearTimeout(state.armedClearTimer);
@@ -286,12 +292,19 @@ function renderHistoryList() {
     delBtn.addEventListener("click", async () => {
       if (state.armedDeleteId !== story.id) {
         resetArmedDelete();
+        resetArmedClearAll();
         state.armedDeleteId = story.id;
+        if (els.deleteOneWarning) {
+          els.deleteOneWarning.textContent = story.source === "custom"
+            ? `⚠️ שים לב: הסיפור האישי "${story.title}" נוצר ב-AI ויימחק לצמיתות ללא אפשרות שחזור. לחץ שוב על "בטוח?" לאישור.`
+            : `⚠️ הסיפור "${story.title}" יוסר מרשימת השמורים ויחזור לספרייה. לחץ שוב על "בטוח?" לאישור.`;
+          els.deleteOneWarning.hidden = false;
+        }
         renderHistoryList();
         state.armedDeleteTimer = setTimeout(() => {
           resetArmedDelete();
           renderHistoryList();
-        }, 3000);
+        }, 5000);
         return;
       }
 
@@ -299,6 +312,7 @@ function renderHistoryList() {
       await window.StoryDB.remove(story.id);
       await refreshSaved();
     });
+
 
     row.append(openBtn, delBtn);
     els.historyList.appendChild(row);
