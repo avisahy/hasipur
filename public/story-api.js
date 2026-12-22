@@ -125,17 +125,16 @@
     }
   }
 
-    window.onTurnstileSuccess = function () {
+  window.onTurnstileSuccess = function () {
     const badge = document.getElementById("securityBadge");
     if (badge) {
       badge.classList.add("verified");
       badge.textContent = "Cloudflare מוגן אוטומטית מפני בוטים";
     }
     const btn = document.getElementById("generateBtn");
-    if (btn && btn.dataset.lockedByTurnstile === "true") {
+    if (btn) {
       btn.disabled = false;
       btn.textContent = "צור סיפור";
-      delete btn.dataset.lockedByTurnstile;
     }
   };
 
@@ -145,7 +144,21 @@
       badge.classList.remove("verified");
       badge.textContent = "מאמת הגנת בוטים...";
     }
+    const btn = document.getElementById("generateBtn");
+    if (btn && navigator.onLine) {
+      btn.disabled = true;
+      btn.textContent = "מאמת אבטחה...";
+    }
   };
+
+  if (
+    !navigator.onLine ||
+    window.turnstile?.getResponse?.() ||
+    document.querySelector('[name="cf-turnstile-response"]')?.value
+  ) {
+    window.onTurnstileSuccess();
+  }
+    
 
 
   window.StoryService = {
