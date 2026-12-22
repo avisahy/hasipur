@@ -1,5 +1,5 @@
 (() => {
-  let state = { data: null };
+  let state = { data: null, otpStep: false };
   const $ = (id) => document.getElementById(id);
 
   async function api(path, options = {}) {
@@ -14,7 +14,20 @@
     return data;
   }
 
+  function resetLoginForm() {
+    state.otpStep = false;
+    $("loginPassword").value = "";
+    $("loginPassword").readOnly = false;
+    $("loginOtpInput").value = "";
+    $("loginOtpInput").hidden = true;
+    $("loginOtpInput").required = false;
+    $("resetLoginBtn").hidden = true;
+    $("loginBtn").textContent = "כניסה";
+    $("loginStatus").textContent = "";
+  }
+
   function showLogin() {
+    resetLoginForm();
     $("adminApp").hidden = true;
     $("logoutBtn").hidden = true;
     $("loginPanel").hidden = false;
@@ -67,7 +80,6 @@
         `).join("")
       : `<p class="status">אין עדיין מספיק נתונים לגרפים.</p>`;
   }
-
   function renderLogs(logs) {
     const tbody = $("logsTableBody");
     if (!logs.length) {
@@ -157,22 +169,43 @@
     renderStories(data.stories || []);
     fillSettings(data.settings || {});
   }
+  $("resetLoginBtn").addEventListener("click", resetLoginForm);
+
   $("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    $("loginStatus").textContent = "מתחבר...";
+    $("loginBtn").disabled = true;
+    $("loginStatus").textContent = state.otpStep ? "מאמת קוד..." : "בודק פרטים...";
+
     try {
-      await api("/api/admin/login", {
+      const res = await api("/api/admin/login", {
         method: "POST",
-        body: JSON.stringify({ password: $("loginPassword").value })
+        body: JSON.stringify({
+          password: $("loginPassword").value,
+          otp: state.otpStep ? $("loginOtpInput").value.trim() : ""
+        })
       });
-      $("loginPassword").value = "";
-      $("loginStatus").textContent = "";
+
+      if (res.otpRequired) {
+        state.otpStep = true;
+        $("loginPassword").readOnly = true;
+        $("loginOtpInput").hidden = false;
+        $("loginOtpInput").required = true;
+        $("resetLoginBtn").hidden = false;
+        $("loginBtn").textContent = "אמת קוד והיכנס";
+        $("loginStatus").textContent = res.message || "קוד אימות נשלח למייל שלך.";
+        $("loginOtpInput").focus();
+        return;
+      }
+
+      resetLoginForm();
       $("loginPanel").hidden = true;
       $("adminApp").hidden = false;
       $("logoutBtn").hidden = false;
       await loadOverview();
     } catch (err) {
       $("loginStatus").textContent = err.message;
+    } finally {
+      $("loginBtn").disabled = false;
     }
   });
 
@@ -203,7 +236,6 @@
     a.download = `hasipur-logs-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
   });
-
   $("aiFillBtn").addEventListener("click", async () => {
     const prompt = $("storyPromptAi").value.trim();
     if (!prompt) return $("storyPromptAi").focus();
