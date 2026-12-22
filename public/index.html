@@ -36,10 +36,17 @@
           <span>רעיון לסיפור חדש (עד 300 תווים)</span>
           <textarea id="instructionsInput" rows="3" maxlength="300" placeholder="למשל: רכבת לילה שקטה בגשם, בלי מתח"></textarea>
         </label>
-        <div class="cf-turnstile" data-sitekey="0x4AAAAAAGvPIL-2iYPvrFGN" data-theme="dark" data-appearance="interaction-only" style="margin-top:10px;"></div>
-        <div class="security-badge">Cloudflare מוגן אוטומטית מפני בוטים</div>
+        <div class="cf-turnstile"
+             data-sitekey="0x4AAAAAAGvPIL-2iYPvrFGN"
+             data-theme="dark"
+             data-appearance="interaction-only"
+             data-callback="onTurnstileSuccess"
+             data-expired-callback="onTurnstileReset"
+             data-error-callback="onTurnstileReset"
+             style="margin-top:10px;"></div>
+        <div class="security-badge" id="securityBadge">מאמת הגנת בוטים...</div>
         <div class="controls">
-          <button type="submit" class="btn primary" id="generateBtn">צור סיפור</button>
+          <button type="submit" class="btn primary" id="generateBtn" disabled>מאמת אבטחה...</button>
         </div>
         <p class="status" id="generateStatus" aria-live="polite"></p>
       </form>
