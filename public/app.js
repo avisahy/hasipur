@@ -20,7 +20,6 @@ const state = {
   generating: false
 };
 
-
 const els = {
   modeTabs: document.getElementById("modeTabs"),
   onlinePanel: document.getElementById("onlinePanel"),
@@ -52,11 +51,18 @@ const els = {
   historyTabs: document.getElementById("historyTabs"),
   clearHistoryBtn: document.getElementById("clearHistoryBtn"),
   clearAllWarning: document.getElementById("clearAllWarning"),
-  deleteOneWarning: document.getElementById("deleteOneWarning"),
   historyList: document.getElementById("historyList"),
-  historyStatus: document.getElementById("historyStatus")
+  historyStatus: document.getElementById("historyStatus"),
+  toggleContactBtn: document.getElementById("toggleContactBtn"),
+  contactPanel: document.getElementById("contactPanel"),
+  contactForm: document.getElementById("contactForm"),
+  contactName: document.getElementById("contactName"),
+  contactReply: document.getElementById("contactReply"),
+  contactWebsite: document.getElementById("contactWebsite"),
+  contactMessage: document.getElementById("contactMessage"),
+  contactSubmitBtn: document.getElementById("contactSubmitBtn"),
+  contactStatus: document.getElementById("contactStatus")
 };
-
 function getActiveSlotKey() {
   if (state.mode === "saved") {
     return state.historyTab === "favorites" ? "saved_favorites" : "saved_other";
@@ -108,7 +114,6 @@ function syncSavedSlots() {
     state.tabs.saved_other.index = Math.min(loadPosition(otherItems[0].id), otherItems[0].paragraphs.length - 1);
   }
 }
-
 function setMode(newMode) {
   window.SpeechController.clearPlayback();
   els.pause.disabled = true;
@@ -172,7 +177,6 @@ function resetArmedClearAll() {
     els.clearAllWarning.textContent = "";
   }
 }
-
 async function generateStoryFromInstructions(instructions, customTitle = "") {
   const trimmed = String(instructions || "").trim().slice(0, 300);
   const { story: generatedText, errorCode } = await window.StoryService.requestGeneratedStory(
@@ -242,7 +246,6 @@ function renderStoryList() {
     els.list.appendChild(btn);
   }
 }
-
 function renderHistoryList() {
   const showFavs = state.historyTab === "favorites";
   const slotKey = showFavs ? "saved_favorites" : "saved_other";
@@ -425,20 +428,9 @@ function startPlayback(startIndex) {
       els.pause.disabled = true;
       els.status.textContent = "ההקראה נעצרה. לחץ המשך מכאן.";
       updatePlayerView();
-    },
-    onRemotePauseChange: (isPaused) => {
-      els.pause.textContent = isPaused ? "המשך" : "השהה";
-      els.status.textContent = isPaused ? "מושהה." : "";
-    },
-    onRemoteStop: () => {
-      els.pause.disabled = true;
-      els.pause.textContent = "השהה";
-      els.status.textContent = "נעצר.";
-      updatePlayerView();
     }
   });
 }
-
 if (els.modeTabs) {
   els.modeTabs.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-mode]");
@@ -448,6 +440,7 @@ if (els.modeTabs) {
 }
 
 window.addEventListener("offline", () => {
+  window.onTurnstileSuccess?.();
   if (state.mode === "online") {
     setMode(state.saved.length ? "saved" : "library");
   }
@@ -492,10 +485,6 @@ if (els.instructionsForm) {
       clearTimeout(slowNoticeTimer);
       state.generating = false;
       if (els.instructionsInput) els.instructionsInput.disabled = false;
-      if (els.generateBtn) {
-        els.generateBtn.disabled = false;
-        els.generateBtn.textContent = "צור סיפור";
-      }
       if (!failed && els.generateStatus) {
         els.generateStatus.textContent = "";
       }
@@ -541,8 +530,6 @@ els.clearHistoryBtn.addEventListener("click", async () => {
   await window.StoryDB.clearNonFavorites();
   await refreshSaved();
 });
-
-
 function resetArmedUnsave() {
   clearTimeout(state.armedUnsaveTimer);
   state.armedUnsaveId = null;
@@ -588,8 +575,6 @@ els.save.addEventListener("click", async () => {
   await refreshSaved();
 });
 
-
-
 els.fav.addEventListener("click", async () => {
   const current = getCurrentStory();
   if (!current) return;
@@ -627,6 +612,69 @@ els.rateInput.addEventListener("input", () => {
 if (els.voiceSelect) {
   els.voiceSelect.addEventListener("change", () => {
     window.SpeechController.setVoiceByUri(els.voiceSelect.value);
+  });
+}
+
+if (els.toggleContactBtn && els.contactPanel) {
+  els.toggleContactBtn.addEventListener("click", () => {
+    els.contactPanel.hidden = !els.contactPanel.hidden;
+    if (!els.contactPanel.hidden) els.contactMessage?.focus();
+  });
+}
+
+if (els.contactForm) {
+  els.contactForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!navigator.onLine) {
+      els.contactStatus.textContent = "אין חיבור לרשת — לא ניתן לשלוח הודעה כעת.";
+      return;
+    }
+    const message = (els.contactMessage?.value || "").trim();
+    if (message.length < 3) return els.contactMessage?.focus();
+
+    const turnstileToken =
+      window.turnstile?.getResponse?.() ||
+      document.querySelector('[name="cf-turnstile-response"]')?.value ||
+      "";
+
+    els.contactSubmitBtn.disabled = true;
+    els.contactSubmitBtn.textContent = "שולח...";
+    els.contactStatus.textContent = "";
+
+    try {
+      const res = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: els.contactName?.value || "",
+          replyTo: els.contactReply?.value || "",
+          website: els.contactWebsite?.value || "",
+          message,
+          turnstileToken
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.error === "rate_limited") throw new Error("שלחת הודעה לאחרונה — המתן מספר דקות ונסה שוב.");
+        if (data.error === "bot_blocked") throw new Error("אימות האבטחה לא הושלם — המתן שנייה ונסה שוב.");
+        if (data.error === "blocked_word") throw new Error("ההודעה כוללת ביטוי אסור.");
+        throw new Error("לא הצלחנו לשלוח כרגע, נסה שוב מאוחר יותר.");
+      }
+
+      els.contactName.value = "";
+      els.contactReply.value = "";
+      els.contactMessage.value = "";
+      els.contactStatus.textContent = "תודה! ההודעה נשלחה ונשמרה במערכת ✓";
+    } catch (err) {
+      els.contactStatus.textContent = err.message;
+    } finally {
+      els.contactSubmitBtn.disabled = false;
+      els.contactSubmitBtn.textContent = "שלח הודעה";
+      try {
+        window.turnstile?.reset?.();
+        window.onTurnstileReset?.();
+      } catch {}
+    }
   });
 }
 
