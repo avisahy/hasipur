@@ -54,13 +54,14 @@
       <h2 class="section-title" style="margin-bottom:10px;">התחברות אדמין</h2>
       <form id="loginForm" class="field-grid">
         <input type="password" id="loginPassword" placeholder="הזן סיסמת אדמין" required />
+        <input type="text" id="loginOtpInput" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="הזן קוד אימות בן 6 ספרות שנשלח למייל" hidden />
         <div class="row-actions">
           <button type="submit" class="btn primary" id="loginBtn">כניסה</button>
+          <button type="button" class="btn" id="resetLoginBtn" hidden>התחל מחדש</button>
         </div>
         <p class="status" id="loginStatus"></p>
       </form>
     </section>
-
     <div id="adminApp" hidden>
       <div class="chips" id="adminTabs">
         <button type="button" class="chip active" data-tab="stats">גרפים ולוגים</button>
@@ -101,7 +102,6 @@
           </div>
         </div>
       </section>
-
       <section id="tab-library" hidden>
         <div class="panel">
           <h2 class="section-title" style="margin-bottom:10px;">הוספה / עריכת סיפור קבוע בספרייה</h2>
@@ -136,7 +136,6 @@
           <div class="story-list" id="adminStoriesList" style="max-height:none;"></div>
         </div>
       </section>
-
       <section id="tab-settings" hidden>
         <div class="panel">
           <h2 class="section-title" style="margin-bottom:10px;">הגדרות מערכת ומודלים (נטענות מהמערכת וניתנות לעריכה)</h2>
@@ -189,7 +188,7 @@
           <p class="sub" style="margin:0 0 12px;">מוריד קובץ JSON אחד הכולל את כל סיפורי הספרייה, ההגדרות וכל היסטוריית הלוגים לצורך גיבוי או מעבר לדאטה-בייס אחר.</p>
           <button type="button" class="btn primary" id="exportFullDbBtn">ייצוא כל המידע (Full Backup)</button>
           <p class="status" id="exportFullStatus"></p>
-                  </div>
+        </div>
       </section>
     </div>
   </main>
@@ -197,4 +196,3 @@
   <script src="./admin.js"></script>
 </body>
 </html>
-
