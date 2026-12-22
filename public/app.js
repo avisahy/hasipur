@@ -160,12 +160,7 @@ function loadPosition(storyId) {
 function resetArmedDelete() {
   clearTimeout(state.armedDeleteTimer);
   state.armedDeleteId = null;
-  if (els.deleteOneWarning) {
-    els.deleteOneWarning.hidden = true;
-    els.deleteOneWarning.textContent = "";
-  }
 }
-
 
 function resetArmedClearAll() {
   clearTimeout(state.armedClearTimer);
@@ -294,12 +289,6 @@ function renderHistoryList() {
         resetArmedDelete();
         resetArmedClearAll();
         state.armedDeleteId = story.id;
-        if (els.deleteOneWarning) {
-          els.deleteOneWarning.textContent = story.source === "custom"
-            ? `⚠️ שים לב: הסיפור האישי "${story.title}" נוצר ב-AI ויימחק לצמיתות ללא אפשרות שחזור. לחץ שוב על "בטוח?" לאישור.`
-            : `⚠️ הסיפור "${story.title}" יוסר מרשימת השמורים ויחזור לספרייה. לחץ שוב על "בטוח?" לאישור.`;
-          els.deleteOneWarning.hidden = false;
-        }
         renderHistoryList();
         state.armedDeleteTimer = setTimeout(() => {
           resetArmedDelete();
@@ -313,9 +302,19 @@ function renderHistoryList() {
       await refreshSaved();
     });
 
-
     row.append(openBtn, delBtn);
     els.historyList.appendChild(row);
+
+    if (armed) {
+      const warnBox = document.createElement("p");
+      warnBox.style.cssText =
+        "margin:2px 0 4px;padding:8px 10px;border-radius:10px;background:rgba(229,140,140,0.14);border:1px solid var(--danger);color:var(--danger);font-size:0.84rem;line-height:1.4;";
+      warnBox.textContent =
+        story.source === "custom"
+          ? "⚠️ שים לב: סיפור זה נוצר ב-AI ויימחק לצמיתות ללא אפשרות שחזור. לחץ שוב על 'בטוח?' לאישור."
+          : "⚠️ הסיפור יוסר מרשימת השמורים ויחזור לספרייה. לחץ שוב על 'בטוח?' לאישור.";
+      els.historyList.appendChild(warnBox);
+    }
   }
 }
 
