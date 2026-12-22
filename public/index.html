@@ -8,13 +8,7 @@
   <link rel="icon" href="./icons/icon-192.png" type="image/png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./styles.css" />
-  <script>
-    const tsScript = document.createElement("script");
-    tsScript.src = "https://" + ["challenges", "cloudflare", "com"].join(".") + "/turnstile/v0/api.js";
-    tsScript.async = true;
-    tsScript.defer = true;
-    document.head.appendChild(tsScript);
-  </script>
+  <script src="./init.js"></script>
 </head>
 <body>
   <main class="wrap">
@@ -51,7 +45,6 @@
         <p class="status" id="generateStatus" aria-live="polite"></p>
       </form>
     </section>
-
     <!-- טאב 2: ספרייה (אופליין) -->
     <section class="panel" id="libraryPanel" aria-label="סיפורי הספרייה" hidden>
       <div class="history-head">
@@ -68,7 +61,7 @@
         <button type="button" class="btn small danger" id="clearHistoryBtn" hidden>מחק הכל</button>
       </div>
 
-      <p id="clearAllWarning" hidden style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(229,140,140,0.14);border:1px solid var(--danger);color:var(--danger);font-size:0.88rem;line-height:1.45;"></p>   
+      <p id="clearAllWarning" hidden style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(229,140,140,0.14);border:1px solid var(--danger);color:var(--danger);font-size:0.88rem;line-height:1.45;"></p>
 
       <div class="chips" id="historyTabs">
         <button type="button" class="chip active" data-history-tab="favorites">מועדפים</button>
@@ -115,6 +108,24 @@
 
       <p class="status" id="statusText"></p>
     </section>
+    <div style="margin-top:16px;">
+      <button type="button" class="btn small" id="toggleContactBtn">שלח תגובה / צור קשר</button>
+    </div>
+
+    <section class="panel" id="contactPanel" hidden style="margin-top:10px;">
+      <h2 class="section-title" style="margin-bottom:8px;">שליחת הודעה למערכת</h2>
+      <form id="contactForm" style="display:grid;gap:10px;">
+        <input type="text" id="contactName" class="select-input" placeholder="שם (אופציונלי)" maxlength="80" />
+        <input type="text" id="contactReply" class="select-input" placeholder="מייל או טלפון לחזרה (אופציונלי)" maxlength="120" />
+        <!-- שדה מלכודת דבש נסתר לבוטים -->
+        <input type="text" id="contactWebsite" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true" />
+        <textarea id="contactMessage" rows="3" maxlength="2000" placeholder="כתוב כאן את ההודעה או המשוב שלך..." required style="width:100%;padding:10px 12px;font:inherit;color:var(--text);background:#181f2e;border:1px solid var(--line);border-radius:12px;"></textarea>
+        <div class="controls">
+          <button type="submit" class="btn primary" id="contactSubmitBtn">שלח הודעה</button>
+        </div>
+        <p class="status" id="contactStatus" aria-live="polite" style="margin:0;"></p>
+      </form>
+    </section>
 
     <p class="privacy">לצורך אבטחת המערכת ושיפורה הסיפורים האישים נשמרים במכשיר שלך. בקשות ליצירת סיפור מתועדות באופן אנונימי</p>
   </main>
@@ -123,12 +134,5 @@
   <script src="./story-api.js"></script>
   <script src="./speech.js"></script>
   <script src="./app.js"></script>
-  <script>
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
-      });
-    }
-  </script>
 </body>
 </html>
