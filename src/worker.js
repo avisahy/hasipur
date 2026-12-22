@@ -389,11 +389,9 @@ async function handleGenerateStory(request, env, ctx, isAdminTest) {
       { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_LOW_AND_ABOVE" }
     ],
     generationConfig: {
-      maxOutputTokens: 950,
-      thinkingConfig: {
-        thinkingBudget: 0
-      }
+      maxOutputTokens: 950
     }
+
   });
 
   let geminiRes = null;
