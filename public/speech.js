@@ -8,6 +8,60 @@
   let playing = false;
   let paused = false;
   let timer = null;
+  let wakeLock = null;
+  let activeSession = null;
+
+  async function requestWakeLock() {
+    if (!("wakeLock" in navigator) || wakeLock) return;
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => {
+        wakeLock = null;
+      });
+    } catch {}
+  }
+
+  async function releaseWakeLock() {
+    if (!wakeLock) return;
+    try {
+      await wakeLock.release();
+    } catch {}
+    wakeLock = null;
+  }
+
+  function updateMediaSession(story) {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: story?.title || "הסיפור שלי",
+        artist: "הסיפור שלי · סיפור ללילה",
+        artwork: [
+          { src: "./icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "./icons/icon-512.png", sizes: "512x512", type: "image/png" }
+        ]
+      });
+      navigator.mediaSession.playbackState = playing && !paused ? "playing" : "paused";
+      navigator.mediaSession.setActionHandler("play", () => {
+        if (paused) togglePause();
+      });
+      navigator.mediaSession.setActionHandler("pause", () => {
+        if (playing && !paused) togglePause();
+      });
+      navigator.mediaSession.setActionHandler("stop", () => {
+        clearPlayback();
+      });
+    } catch {}
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && playing && !paused) {
+      requestWakeLock();
+      if ("speechSynthesis" in window && !window.speechSynthesis.speaking && activeSession) {
+        const s = activeSession;
+        speakStory({ ...s, startIndex: s.currentIdx });
+      }
+    }
+  });
 
   function populateHebrewVoices(voiceSelectEl) {
     if (!("speechSynthesis" in window)) return;
@@ -40,7 +94,14 @@
     runId += 1;
     playing = false;
     paused = false;
+    activeSession = null;
     clearTimeout(timer);
+    releaseWakeLock();
+    if ("mediaSession" in navigator) {
+      try {
+        navigator.mediaSession.playbackState = "none";
+      } catch {}
+    }
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   }
 
@@ -61,15 +122,27 @@
     const myRun = runId;
     playing = true;
     let currentIdx = Math.max(0, Math.min(startIndex, story.paragraphs.length - 1));
+    activeSession = { story, currentIdx, voiceSelectEl, onParagraph, onComplete, onError, onUnsupported };
+
+    requestWakeLock();
+    updateMediaSession(story);
 
     const next = () => {
       if (myRun !== runId) return;
       if (currentIdx >= story.paragraphs.length) {
         playing = false;
+        activeSession = null;
+        releaseWakeLock();
+        if ("mediaSession" in navigator) {
+          try {
+            navigator.mediaSession.playbackState = "none";
+          } catch {}
+        }
         if (onComplete) onComplete();
         return;
       }
 
+      if (activeSession) activeSession.currentIdx = currentIdx;
       if (onParagraph) onParagraph(currentIdx);
 
       const utter = new SpeechSynthesisUtterance(getSpokenText(story, currentIdx));
@@ -83,9 +156,12 @@
         timer = setTimeout(next, 500);
       };
 
-      utter.onerror = () => {
+      utter.onerror = (ev) => {
         if (myRun !== runId) return;
+        if (ev?.error === "interrupted" || ev?.error === "canceled") return;
         playing = false;
+        activeSession = null;
+        releaseWakeLock();
         if (onError) onError();
       };
 
@@ -100,10 +176,13 @@
     if (!paused) {
       window.speechSynthesis.pause();
       paused = true;
+      releaseWakeLock();
     } else {
       window.speechSynthesis.resume();
       paused = false;
+      requestWakeLock();
     }
+    if (activeSession) updateMediaSession(activeSession.story);
     return paused;
   }
 
