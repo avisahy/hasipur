@@ -124,21 +124,30 @@ body {
 
 .player-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
+  align-items: center;
+  gap: 10px 12px;
 }
 
 .player-head h2 {
   margin: 0;
   font-size: 1.15rem;
+  flex: 1 1 100%;
 }
 
 .head-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  width: 100%;
 }
+
+.head-actions .progress {
+  margin-right: auto;
+}
+
 
 .history-head {
   display: flex;
