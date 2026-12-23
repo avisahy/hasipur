@@ -73,7 +73,7 @@
     return ERROR_MESSAGES[errorCode] || ERROR_MESSAGES.default;
   }
 
-    async function requestGeneratedStory(instructions, audience) {
+      async function requestGeneratedStory(instructions, audience, previousContext = "") {
     if (!navigator.onLine) {
       console.warn("[hasipur] offline, falling back to local story");
       return { story: null, errorCode: "offline" };
@@ -85,6 +85,7 @@
       "";
 
     const payload = `קהל יעד: ${audience}.\n${String(instructions || "").trim()}`.slice(0, 1500);
+    const contextText = String(previousContext || "").trim().slice(0, 1200);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), STORY_API_TIMEOUT_MS);
 
@@ -92,7 +93,11 @@
       const res = await fetch("/api/story", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instructions: payload, turnstileToken }),
+        body: JSON.stringify({
+          instructions: payload,
+          previousContext: contextText,
+          turnstileToken
+        }),
         signal: controller.signal
       });
 
@@ -124,6 +129,7 @@
       } catch {}
     }
   }
+
 
   window.onTurnstileSuccess = function () {
     const badge = document.getElementById("securityBadge");
