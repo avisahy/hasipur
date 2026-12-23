@@ -61,6 +61,7 @@ const els = {
   contactWebsite: document.getElementById("contactWebsite"),
   contactMessage: document.getElementById("contactMessage"),
   contactSubmitBtn: document.getElementById("contactSubmitBtn"),
+  continueBtn: document.getElementById("continueBtn"),
   contactStatus: document.getElementById("contactStatus")
 };
 function getActiveSlotKey() {
