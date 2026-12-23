@@ -350,6 +350,11 @@ function updatePlayerView() {
   els.player.hidden = false;
   els.title.textContent = slot.story.title;
 
+  if (els.continueBtn) {
+    els.continueBtn.hidden = !navigator.onLine;
+    els.continueBtn.disabled = state.generating;
+  }
+
   els.save.classList.toggle("fav-on", saved);
   els.save.setAttribute("aria-pressed", String(saved));
   els.save.textContent = saved ? "שמור ✓" : "שמור";
@@ -364,6 +369,7 @@ function updatePlayerView() {
   els.next.disabled = safeIdx >= total - 1;
   els.resume.hidden = safeIdx === 0 || window.SpeechController.isPlaying();
 }
+
 
 function selectStory(story, { resetPosition = false, targetSlot = getActiveSlotKey() } = {}) {
   window.SpeechController.clearPlayback();
@@ -582,6 +588,70 @@ els.fav.addEventListener("click", async () => {
   await window.StoryDB.save(current, { favorite: !isFavorite(current.id) });
   await refreshSaved();
 });
+
+if (els.continueBtn) {
+  els.continueBtn.addEventListener("click", async () => {
+    const current = getCurrentStory();
+    if (!current || state.generating) return;
+
+    if (!navigator.onLine) {
+      els.status.textContent = "אין חיבור לרשת — לא ניתן ליצור פרק המשך כעת.";
+      return;
+    }
+
+    state.generating = true;
+    els.continueBtn.disabled = true;
+    els.continueBtn.textContent = "כותב המשך...";
+    els.status.textContent = "מכין פרק המשך לסיפור, זה יכול לקחת כמה שניות...";
+
+    const tailParagraphs = current.paragraphs.slice(-4).join("\n\n");
+    const openingParagraph = current.paragraphs[0] || "";
+    const previousContext = `כותרת הפרק הקודם: ${current.title}\nתחילת הסיפור: ${openingParagraph}\nסיום הפרק הקודם:\n${tailParagraphs}`.slice(0, 1200);
+    const instructions = `כתוב פרק המשך ישיר, רגוע ושלם לסיפור "${current.title}", תוך שמירה על אותן דמויות ואותה אווירה שלווה.`;
+
+    try {
+      const { story: generatedText, errorCode } = await window.StoryService.requestGeneratedStory(
+        instructions,
+        current.audience || "מבוגר",
+        previousContext
+      );
+
+      if (generatedText) {
+        const sequelStory = window.StoryService.buildCustomStory(
+          generatedText,
+          `${current.title} · המשך`,
+          current.audience || "מבוגר"
+        );
+
+        if (sequelStory.paragraphs.length) {
+          let savedRecord = sequelStory;
+          try {
+            const res = await window.StoryDB.save(sequelStory, { favorite: false, touchSavedAt: true });
+            if (res) savedRecord = res;
+            await refreshSaved();
+          } catch {}
+
+          setMode("saved");
+          state.historyTab = "other";
+          if (els.historyTabs) {
+            for (const el of els.historyTabs.querySelectorAll(".chip")) {
+              el.classList.toggle("active", el.dataset.historyTab === "other");
+            }
+          }
+          selectStory(savedRecord, { resetPosition: true, targetSlot: "saved_other" });
+          els.status.textContent = "פרק ההמשך מוכן!";
+          return;
+        }
+      }
+
+      els.status.textContent = window.StoryService.getFriendlyErrorMessage(errorCode);
+    } finally {
+      state.generating = false;
+      els.continueBtn.disabled = false;
+      els.continueBtn.textContent = "פרק המשך";
+    }
+  });
+}
 
 els.prev.addEventListener("click", () => jumpBy(-1));
 els.next.addEventListener("click", () => jumpBy(1));
