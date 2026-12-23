@@ -451,7 +451,13 @@ window.addEventListener("offline", () => {
   if (state.mode === "online") {
     setMode(state.saved.length ? "saved" : "library");
   }
+  updatePlayerView();
 });
+
+window.addEventListener("online", () => {
+  updatePlayerView();
+});
+
 
 if (els.instructionsForm) {
   els.instructionsForm.addEventListener("submit", async (e) => {
